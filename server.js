@@ -11,7 +11,7 @@ require('dotenv').config();
 const db = require('./db');
 
 const app = express();
-app.set('trust proxy', 1);
+app.set('trust proxy', 2);
 const PORT = process.env.PORT || 3000;
 const JWT_SECRET = process.env.JWT_SECRET || 'aj_funded_super_secure_jwt_secret_2026';
 
