@@ -4652,10 +4652,10 @@ const SUPPORTED_BROKERS = [
 const THREE_RULES = [
   {
     id: 1,
-    titleEn: "Complete 15 Sessions with Max 25% Balance Usage",
-    titleBn: "১৫ সেশন ও ২৫% ব্যালেন্স ব্যবহার",
-    descEn: "You must complete 15 sessions according to the money management sheet using a maximum of 25% balance.",
-    descBn: "মানি ম্যানেজমেন্ট শিট অনুযায়ী সর্বোচ্চ ২৫% ব্যালেন্স ব্যবহার করে ১৫ টি সেশন কমপ্লিট করতে হবে।"
+    titleEn: "Complete 10–15 Sessions with Max 25% Balance Usage",
+    titleBn: "১০–১৫ সেশন ও ২৫% ব্যালেন্স ব্যবহার",
+    descEn: "Complete the required sessions ($100: 15, $210: 13, $525+: 10 sessions) according to the money management sheet using a maximum of 25% balance.",
+    descBn: "মানি ম্যানেজমেন্ট শিট অনুযায়ী সর্বোচ্চ ২৫% ব্যালেন্স ব্যবহার করে নির্ধারিত সেশন ($100: ১৫টি, $210: ১৩টি, $525+: ১০টি সেশন) কমপ্লিট করতে হবে।"
   },
   {
     id: 2,
