@@ -3845,7 +3845,7 @@ const PACKAGES = [
     maxDrawdown: "25%",
     minDays: 15,
     sessions: 15,
-    dailyLoss: "No Strict Limit (Rec. 5%)",
+    dailyLoss: "No fixed",
     profitTarget: "No Fixed Pressure",
     popular: false,
     isActive: true,
@@ -3870,14 +3870,14 @@ const PACKAGES = [
     fundedAmount: 210,
     profitSplit: "75%",
     maxDrawdown: "25%",
-    minDays: 15,
-    sessions: 15,
-    dailyLoss: "No Strict Limit (Rec. 5%)",
+    minDays: 13,
+    sessions: 13,
+    dailyLoss: "No fixed",
     profitTarget: "No Fixed Pressure",
     popular: false,
     color: "#C0C0C0",
     rules: [
-      "15 Trading Sessions Required",
+      "13 Trading Sessions Required",
       "25% Maximum Drawdown Limit",
       "Trade on any verified broker demo",
       "Daily proof video & screenshot upload",
@@ -3894,14 +3894,14 @@ const PACKAGES = [
     fundedAmount: 525,
     profitSplit: "75%",
     maxDrawdown: "25%",
-    minDays: 15,
-    sessions: 15,
-    dailyLoss: "No Strict Limit (Rec. 5%)",
+    minDays: 10,
+    sessions: 10,
+    dailyLoss: "No fixed",
     profitTarget: "No Fixed Pressure",
     popular: false,
     color: "#F5B041",
     rules: [
-      "15 Trading Sessions Required",
+      "10 Trading Sessions Required",
       "25% Maximum Drawdown Limit",
       "Trade on any verified broker demo",
       "Daily proof video & screenshot upload",
@@ -3918,14 +3918,14 @@ const PACKAGES = [
     fundedAmount: 1200,
     profitSplit: "80%",
     maxDrawdown: "25%",
-    minDays: 15,
-    sessions: 15,
-    dailyLoss: "No Strict Limit (Rec. 5%)",
+    minDays: 10,
+    sessions: 10,
+    dailyLoss: "No fixed",
     profitTarget: "No Fixed Pressure",
     popular: true,
     color: "#E5E4E2",
     rules: [
-      "15 Trading Sessions Required",
+      "10 Trading Sessions Required",
       "25% Maximum Drawdown Limit",
       "Trade on any verified broker demo",
       "Daily proof video & screenshot upload",
@@ -3942,14 +3942,14 @@ const PACKAGES = [
     fundedAmount: 2500,
     profitSplit: "80%",
     maxDrawdown: "25%",
-    minDays: 15,
-    sessions: 15,
-    dailyLoss: "No Strict Limit (Rec. 5%)",
+    minDays: 10,
+    sessions: 10,
+    dailyLoss: "No fixed",
     profitTarget: "No Fixed Pressure",
     popular: false,
     color: "#B9F2FF",
     rules: [
-      "15 Trading Sessions Required",
+      "10 Trading Sessions Required",
       "25% Maximum Drawdown Limit",
       "Trade on any verified broker demo",
       "Daily proof video & screenshot upload",
@@ -3966,14 +3966,14 @@ const PACKAGES = [
     fundedAmount: 5200,
     profitSplit: "85%",
     maxDrawdown: "25%",
-    minDays: 15,
-    sessions: 15,
-    dailyLoss: "No Strict Limit (Rec. 5%)",
+    minDays: 10,
+    sessions: 10,
+    dailyLoss: "No fixed",
     profitTarget: "No Fixed Pressure",
     popular: false,
     color: "#9B59B6",
     rules: [
-      "15 Trading Sessions Required",
+      "10 Trading Sessions Required",
       "25% Maximum Drawdown Limit",
       "Trade on any verified broker demo",
       "Daily proof video & screenshot upload",
@@ -3990,14 +3990,14 @@ const PACKAGES = [
     fundedAmount: 10500,
     profitSplit: "85%",
     maxDrawdown: "25%",
-    minDays: 15,
-    sessions: 15,
-    dailyLoss: "No Strict Limit (Rec. 5%)",
+    minDays: 10,
+    sessions: 10,
+    dailyLoss: "No fixed",
     profitTarget: "No Fixed Pressure",
     popular: false,
     color: "#E74C3C",
     rules: [
-      "15 Trading Sessions Required",
+      "10 Trading Sessions Required",
       "25% Maximum Drawdown Limit",
       "Trade on any verified broker demo",
       "Daily proof video & screenshot upload",
@@ -4014,14 +4014,14 @@ const PACKAGES = [
     fundedAmount: 15000,
     profitSplit: "85%",
     maxDrawdown: "25%",
-    minDays: 15,
-    sessions: 15,
-    dailyLoss: "No Strict Limit (Rec. 5%)",
+    minDays: 10,
+    sessions: 10,
+    dailyLoss: "No fixed",
     profitTarget: "No Fixed Pressure",
     popular: false,
     color: "#1ABC9C",
     rules: [
-      "15 Trading Sessions Required",
+      "10 Trading Sessions Required",
       "25% Maximum Drawdown Limit",
       "Trade on any verified broker demo",
       "Daily proof video & screenshot upload",
@@ -4038,14 +4038,14 @@ const PACKAGES = [
     fundedAmount: 32000,
     profitSplit: "85%",
     maxDrawdown: "25%",
-    minDays: 15,
-    sessions: 15,
-    dailyLoss: "No Strict Limit (Rec. 5%)",
+    minDays: 10,
+    sessions: 10,
+    dailyLoss: "No fixed",
     profitTarget: "No Fixed Pressure",
     popular: false,
     color: "#F39C12",
     rules: [
-      "15 Trading Sessions Required",
+      "10 Trading Sessions Required",
       "25% Maximum Drawdown Limit",
       "Trade on any verified broker demo",
       "Daily proof video & screenshot upload",
@@ -4063,9 +4063,9 @@ const PACKAGES = [
     fundedAmount: 65000,
     profitSplit: "85%",
     maxDrawdown: "25%",
-    minDays: 15,
-    sessions: 15,
-    dailyLoss: "No Strict Limit)",
+    minDays: 10,
+    sessions: 10,
+    dailyLoss: "No fixed",
     profitTarget: "No Fixed Pressure",
     popular: false,
     isActive: true,
@@ -4073,7 +4073,7 @@ const PACKAGES = [
     category: "easy_rules",
     challengeModel: "mm_sheet",
     rules: [
-      "15 Trading Sessions Required",
+      "10 Trading Sessions Required",
       "25% Maximum Drawdown Limit",
       "Trade on any verified broker demo",
       "Daily proof video & screenshot upload",
@@ -4525,6 +4525,53 @@ function savePackages(packages) {
     if (db && db.saveChallengePackagesToDb) {
       db.saveChallengePackagesToDb(packages).catch(e => console.error('[SAVE PACKAGES MYSQL ERROR]:', e.message));
     }
+  }
+}
+
+function applyEasyRulesSessionAndDailyLossMigration() {
+  try {
+    const packages = [...getPackages()];
+    let modified = false;
+
+    for (let i = 0; i < packages.length; i++) {
+      const pkg = packages[i];
+      if (!pkg) continue;
+      const isYourRules = (pkg.category === 'your_rules' || pkg.challengeModel === 'classic_prop');
+      if (isYourRules) continue;
+      if (pkg._migratedSessionsV2) continue;
+
+      const funded = Number(pkg.fundedAmount) || 0;
+      let targetSessions = pkg.sessions || 15;
+      if (funded === 100 || pkg.id === 'pkg-bronze') {
+        targetSessions = 15;
+      } else if (funded === 210 || pkg.id === 'pkg-silver') {
+        targetSessions = 13;
+      } else if (funded >= 525) {
+        targetSessions = 10;
+      }
+
+      const updatedRules = Array.isArray(pkg.rules)
+        ? pkg.rules.map(r => (typeof r === 'string' && /^\d+\s+Trading Sessions Required$/i.test(r.trim())) ? `${targetSessions} Trading Sessions Required` : r)
+        : pkg.rules;
+
+      packages[i] = {
+        ...pkg,
+        sessions: targetSessions,
+        minDays: targetSessions,
+        dailyLoss: 'No fixed',
+        rules: updatedRules,
+        _migratedSessionsV2: true,
+        updatedAt: new Date().toISOString()
+      };
+      modified = true;
+    }
+
+    if (modified) {
+      savePackages(packages);
+      console.log('[MIGRATION] ✅ Updated Easy Rules sessions (15 / 13 / 10) and dailyLoss ("No fixed") cleanly across MySQL & JSON stores.');
+    }
+  } catch (err) {
+    console.error('[MIGRATION] Easy Rules session update error:', err.message);
   }
 }
 
@@ -14871,11 +14918,13 @@ app.listen(PORT, async () => {
       await db.hydrateFromMySql(DATA_DIR);
       memoryJsonCache.clear();
       getPackages();
+      applyEasyRulesSessionAndDailyLossMigration();
       backupAllCriticalFilesToExternal();
       await syncPartnersFromMySql(true);
     } else {
       console.log(`📁 Database Mode: Local JSON Safe Store & Lifelong Vault`);
       getPackages();
+      applyEasyRulesSessionAndDailyLossMigration();
     }
   } catch (dbErr) {
     console.error('[DATABASE INIT ERROR]:', dbErr.message);
