@@ -1,6 +1,7 @@
-// Binary Prop Firm - Quotex Trade Synchronizer Content Script v1.1.0
-// Enhanced: 7-Layer Quotex Account ID Verification Engine, Timezone Auto-Detection, Turbo 5s Support
+// Binary Prop Firm - Quotex Trade Synchronizer Content Script v1.2.0
+// Enhanced: Mobile & Desktop DOM Parser, UTC+0 Timezone Engine, Demo/Live Auto-Guard, 7-Layer ID Verification
 (function () {
+  const EXTENSION_VERSION = '1.2.0';
   let config = {
     traderId: '',
     serverUrl: 'https://binarypropfirm.com',
@@ -79,21 +80,34 @@
     updateWidgetStatus();
   }
 
-  // 2. Universal Broker Timezone Auto-Detection Engine
+  // 2. Universal Broker Timezone Auto-Detection Engine (Supports UTC+0 / bare UTC & signed offsets)
   function parseUtcOffsetString(str) {
     if (!str) return null;
-    // Matches: UTC-6, UTC -6, UTC+06:00, UTC+5:30, GMT-6, UTC+6.5, UTC-05:00
-    const m = String(str).match(/(?:UTC|GMT)\s*([+-])\s*(\d{1,2})(?::(\d{2})|\.(\d+))?/i);
-    if (!m) return null;
-    const sign = m[1] === '-' ? -1 : 1;
-    const hours = parseInt(m[2], 10);
-    let minutes = 0;
-    if (m[3]) {
-      minutes = parseInt(m[3], 10);
-    } else if (m[4]) {
-      minutes = Math.round(parseFloat('0.' + m[4]) * 60);
+    const text = String(str);
+    // 1. Matches signed offsets: UTC-6, UTC+00:00, UTC+0, UTC+5:30, GMT-6, UTC+6.5, UTC+04:00
+    const m = text.match(/(?:UTC|GMT)\s*([+-])\s*(\d{1,2})(?::(\d{2})|\.(\d+))?/i);
+    if (m) {
+      const sign = m[1] === '-' ? -1 : 1;
+      const hours = parseInt(m[2], 10);
+      let minutes = 0;
+      if (m[3]) {
+        minutes = parseInt(m[3], 10);
+      } else if (m[4]) {
+        minutes = Math.round(parseFloat('0.' + m[4]) * 60);
+      }
+      return sign * (hours * 60 + minutes);
     }
-    return sign * (hours * 60 + minutes);
+    // 2. Matches explicit zero-offset labels in Quotex UI: "(UTC)", "(GMT)", "UTC 0", "12:34:56 UTC", "Timezone: UTC"
+    if (
+      /\(\s*(?:UTC|GMT)\s*\)/i.test(text) ||
+      /\b(?:UTC|GMT)\s+0(?::00)?\b/i.test(text) ||
+      /\b\d{1,2}:\d{2}(?::\d{2})?\s*(?:UTC|GMT)(?!\s*[+-])\b/i.test(text) ||
+      /(?:time\s*zone|timezone)\s*[:\n\r]+\s*(?:UTC|GMT)(?!\s*[+-])\b/i.test(text) ||
+      /^\s*(?:UTC|GMT)\s*$/i.test(text)
+    ) {
+      return 0;
+    }
+    return null;
   }
 
   function getOffsetMinutesFromIana(tzName) {
@@ -106,17 +120,35 @@
     }
   }
 
-  function scanQuotexBrokerTimezone() {
+  function formatTzBadge(offsetMin, rawMatchText) {
+    if (offsetMin === 0) return 'UTC';
+    if (rawMatchText) {
+      const m = String(rawMatchText).match(/(?:UTC|GMT)\s*[+-]\s*\d{1,2}(?::\d{2})?/i);
+      if (m) return m[0].toUpperCase().replace(/\s+/g, '');
+    }
+    const sign = offsetMin >= 0 ? '+' : '-';
+    const absMin = Math.abs(offsetMin);
+    const hrs = Math.floor(absMin / 60);
+    const rem = absMin % 60;
+    return rem > 0 ? `UTC${sign}${hrs}:${String(rem).padStart(2, '0')}` : `UTC${sign}${hrs}`;
+  }
+
+  function scanQuotexBrokerTimezone(rootDoc) {
+    const doc = rootDoc || document;
     try {
-      // Method A: Check header, clock, profile bar, or top-bar elements
-      const targetEls = document.querySelectorAll('header, .header, .top-bar, [class*="header"], [class*="time"], [class*="clock"], [class*="profile"]');
+      // Method A: Check header, clock, settings select, or top-bar elements (excluding our own widget!)
+      const targetEls = doc.querySelectorAll('header, .header, .top-bar, select, [class*="header"], [class*="time"], [class*="clock"], [class*="profile"], [class*="timezone"]');
       for (const el of targetEls) {
-        const text = el.innerText || '';
+        if (el.closest && el.closest('#bpf-sync-widget-root')) continue;
+        let text = '';
+        if (el.tagName === 'SELECT' && el.selectedIndex >= 0 && el.options[el.selectedIndex]) {
+          text = el.options[el.selectedIndex].text || el.value || '';
+        } else {
+          text = el.innerText || '';
+        }
         const offsetMin = parseUtcOffsetString(text);
         if (offsetMin !== null) {
-          const m = text.match(/(?:UTC|GMT)\s*[+-]\s*\d{1,2}(?::\d{2})?/i);
-          const tzStr = m ? m[0].toUpperCase().replace(/\s+/g, '') : `UTC${offsetMin >= 0 ? '+' : ''}${Math.round(offsetMin / 60)}`;
-          saveBrokerTz(offsetMin, tzStr);
+          saveBrokerTz(offsetMin, formatTzBadge(offsetMin, text));
           return offsetMin;
         }
       }
@@ -129,28 +161,32 @@
           if (!val) continue;
           const offsetMin = parseUtcOffsetString(val);
           if (offsetMin !== null) {
-            saveBrokerTz(offsetMin, `UTC${offsetMin >= 0 ? '+' : ''}${Math.round(offsetMin / 60)}`);
+            saveBrokerTz(offsetMin, formatTzBadge(offsetMin, val));
             return offsetMin;
           }
           const ianaMatch = val.match(/([A-Za-z]+(?:\/[A-Za-z_]+)+)/);
           if (ianaMatch) {
             const min = getOffsetMinutesFromIana(ianaMatch[1]);
             if (min !== null) {
-              saveBrokerTz(min, `UTC${min >= 0 ? '+' : ''}${Math.round(min / 60)}`);
+              saveBrokerTz(min, formatTzBadge(min));
               return min;
             }
           }
         }
       } catch (e) {}
 
-      // Method C: Search first 4000 characters of body text
-      const bodyText = (document.body && document.body.innerText ? document.body.innerText.substring(0, 4000) : '');
-      const bodyOffsetMin = parseUtcOffsetString(bodyText);
-      if (bodyOffsetMin !== null) {
-        const m = bodyText.match(/(?:UTC|GMT)\s*[+-]\s*\d{1,2}(?::\d{2})?/i);
-        const tzStr = m ? m[0].toUpperCase().replace(/\s+/g, '') : `UTC${bodyOffsetMin >= 0 ? '+' : ''}${Math.round(bodyOffsetMin / 60)}`;
-        saveBrokerTz(bodyOffsetMin, tzStr);
-        return bodyOffsetMin;
+      // Method C: Search body text while excluding our own widget root
+      if (doc.body) {
+        const widgetEl = doc.getElementById ? doc.getElementById('bpf-sync-widget-root') : null;
+        let bodyText = doc.body.innerText ? doc.body.innerText.substring(0, 5000) : '';
+        if (widgetEl && widgetEl.innerText) {
+          bodyText = bodyText.replace(widgetEl.innerText, ' ');
+        }
+        const bodyOffsetMin = parseUtcOffsetString(bodyText);
+        if (bodyOffsetMin !== null) {
+          saveBrokerTz(bodyOffsetMin, formatTzBadge(bodyOffsetMin, bodyText));
+          return bodyOffsetMin;
+        }
       }
     } catch (err) {}
 
@@ -417,6 +453,8 @@
           try {
             if (frame.contentDocument && frame.contentDocument.body) {
               const fDoc = frame.contentDocument;
+              // Opportunistically capture broker timezone from /en/settings iframe as well
+              scanQuotexBrokerTimezone(fDoc);
 
               // Check if cleanRegDigits is in iframe
               if (cleanRegDigits && fDoc.body.innerText && fDoc.body.innerText.includes(cleanRegDigits)) {
@@ -655,6 +693,36 @@
   }
 
   // 3. Robust Trade Timestamp Parser in Absolute UTC Epoch Milliseconds
+  function resolveBrokerUtcMs(utcZeroMs, brokerOffsetMin) {
+    const nowMs = Date.now();
+    const FUTURE_TOLERANCE_MS = 3 * 60 * 1000;
+
+    if (typeof brokerOffsetMin === 'number' && !isNaN(brokerOffsetMin)) {
+      const candidate = utcZeroMs - (brokerOffsetMin * 60 * 1000);
+      if (candidate > (nowMs + 5 * 60 * 1000) && utcZeroMs <= (nowMs + 5 * 60 * 1000)) {
+        return utcZeroMs;
+      }
+      return candidate;
+    }
+
+    if (config.brokerTzOffsetMin !== null && typeof config.brokerTzOffsetMin === 'number') {
+      const candidate = utcZeroMs - (config.brokerTzOffsetMin * 60 * 1000);
+      if (candidate > (nowMs + 5 * 60 * 1000) && utcZeroMs <= (nowMs + 5 * 60 * 1000)) {
+        return utcZeroMs;
+      }
+      return candidate;
+    }
+
+    // Quotex's default timezone on web & mobile is UTC (UTC+0, which has no +/- sign).
+    // ONLY fall back to local device timezone offset if UTC+0 places this closed trade in the future!
+    if (utcZeroMs > (nowMs + FUTURE_TOLERANCE_MS)) {
+      const localOffsetMin = -new Date().getTimezoneOffset();
+      return utcZeroMs - (localOffsetMin * 60 * 1000);
+    }
+
+    return utcZeroMs;
+  }
+
   function parseQuotexTimestampInUtc(str, brokerOffsetMin) {
     if (!str) return 0;
     const clean = String(str).trim();
@@ -676,12 +744,8 @@
         month = temp - 1;
       }
 
-      const activeOffset = (typeof brokerOffsetMin === 'number' && !isNaN(brokerOffsetMin))
-        ? brokerOffsetMin
-        : (config.brokerTzOffsetMin !== null ? config.brokerTzOffsetMin : -new Date().getTimezoneOffset());
-
-      // Formula: Date.UTC(y, m, d, h, min, sec) - (offsetMinutes * 60000)
-      return Date.UTC(year, month, day, hour, min, sec) - (activeOffset * 60 * 1000);
+      const utcZeroMs = Date.UTC(year, month, day, hour, min, sec);
+      return resolveBrokerUtcMs(utcZeroMs, brokerOffsetMin);
     }
 
     // 2. Format: YYYY-MM-DD HH:mm:ss
@@ -694,24 +758,111 @@
       let min = parseInt(mYmd[5] || '0', 10);
       let sec = parseInt(mYmd[6] || '0', 10);
 
-      const activeOffset = (typeof brokerOffsetMin === 'number' && !isNaN(brokerOffsetMin))
-        ? brokerOffsetMin
-        : (config.brokerTzOffsetMin !== null ? config.brokerTzOffsetMin : -new Date().getTimezoneOffset());
-
-      return Date.UTC(year, month, day, hour, min, sec) - (activeOffset * 60 * 1000);
+      const utcZeroMs = Date.UTC(year, month, day, hour, min, sec);
+      return resolveBrokerUtcMs(utcZeroMs, brokerOffsetMin);
     }
 
     const d = new Date(clean).getTime();
     return isNaN(d) ? 0 : d;
   }
 
-  // 4. Detect Account Type (Demo vs Live)
+  // 4. Detect Account Type (Demo vs Live) with Trades Page Filter Inspection
+  function detectTradesPageSelectedAccount(doc) {
+    const targetDoc = doc || document;
+    try {
+      // 1. Check native <select> elements for Demo Account / Live Account
+      const selects = targetDoc.querySelectorAll('select');
+      for (const sel of selects) {
+        if (sel.closest && sel.closest('#bpf-sync-widget-root')) continue;
+        const optText = (sel.selectedIndex >= 0 && sel.options[sel.selectedIndex])
+          ? (sel.options[sel.selectedIndex].text || '')
+          : '';
+        if (/demo\s*account/i.test(optText)) return 'demo';
+        if (/live\s*account/i.test(optText)) return 'live';
+      }
+
+      // 2. Check Quotex custom "Account Type:" filter container on /en/trades
+      const labels = targetDoc.querySelectorAll('label, span, div, legend, p');
+      for (const el of labels) {
+        if (el.closest && el.closest('#bpf-sync-widget-root')) continue;
+        if (el.children.length > 4) continue;
+        const txt = (el.innerText || '').trim();
+        if (/^Account\s*Type\s*:?$/i.test(txt)) {
+          const box = el.parentElement || el;
+          const boxText = (box.innerText || '').replace(/\s+/g, ' ');
+          if (/Demo\s*Account/i.test(boxText) && !/Live\s*Account/i.test(boxText)) return 'demo';
+          if (/Live\s*Account/i.test(boxText) && !/Demo\s*Account/i.test(boxText)) return 'live';
+        }
+        if (/Account\s*Type\s*:?\s*Demo\s*Account/i.test(txt)) return 'demo';
+        if (/Account\s*Type\s*:?\s*Live\s*Account/i.test(txt)) return 'live';
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  async function ensureDemoAccountSelectedOnTradesPage() {
+    if (!window.location.pathname.includes('/trades')) return false;
+    const currentFilter = detectTradesPageSelectedAccount(document);
+    if (currentFilter !== 'live') return false;
+
+    try {
+      // 1. Native <select> switch
+      const selects = document.querySelectorAll('select');
+      for (const sel of selects) {
+        const opts = Array.from(sel.options || []);
+        const demoOpt = opts.find(o => /demo/i.test(o.text || o.value || ''));
+        if (demoOpt && sel.value !== demoOpt.value) {
+          sel.value = demoOpt.value;
+          sel.dispatchEvent(new Event('input', { bubbles: true }));
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+          await new Promise(r => setTimeout(r, 1100));
+          return detectTradesPageSelectedAccount(document) === 'demo';
+        }
+      }
+
+      // 2. Custom Quotex dropdown switch ("Account Type:" -> "Live Account" -> click -> "Demo Account")
+      const candidates = Array.from(document.querySelectorAll('div, span, button, label'));
+      let liveTrigger = null;
+      for (const el of candidates) {
+        if (el.closest && el.closest('#bpf-sync-widget-root')) continue;
+        if (el.closest && el.closest('header, .header')) continue;
+        const txt = (el.innerText || '').trim();
+        if (/^Live\s*Account$/i.test(txt) && el.children.length <= 2) {
+          liveTrigger = el;
+          break;
+        }
+      }
+
+      if (liveTrigger) {
+        liveTrigger.click();
+        await new Promise(r => setTimeout(r, 220));
+        const menuItems = Array.from(document.querySelectorAll('li, div, span, button, a'));
+        const demoItem = menuItems.find(item => {
+          if (item.closest && (item.closest('#bpf-sync-widget-root') || item.closest('header, .header'))) return false;
+          if (item.children.length > 2) return false;
+          return /^Demo\s*Account$/i.test((item.innerText || '').trim());
+        });
+        if (demoItem) {
+          demoItem.click();
+          await new Promise(r => setTimeout(r, 1200));
+          return detectTradesPageSelectedAccount(document) === 'demo';
+        }
+      }
+    } catch (e) {}
+    return false;
+  }
+
   function detectAccountType() {
     const path = window.location.pathname.toLowerCase();
     const search = window.location.search.toLowerCase();
 
-    if (search.includes('account=live')) return 'live';
+    if (path.includes('/trades')) {
+      const pageSelected = detectTradesPageSelectedAccount(document);
+      if (pageSelected) return pageSelected;
+    }
+
     if (search.includes('account=demo')) return 'demo';
+    if (search.includes('account=live')) return 'live';
     if (path.includes('/demo-trade')) return 'demo';
 
     const headerEl = document.querySelector('header, .header, .top-bar, [class*="header"], [class*="account"]');
@@ -963,9 +1114,10 @@
       if (window.location.pathname.includes('/trades')) {
         runManualTradeSync();
       } else {
-        const acct = detectAccountType();
+        // Challenge evaluation & practice always require Demo Account trade history
+        const targetAcct = 'demo';
         sessionStorage.setItem('bpf_auto_sync_target', 'true');
-        sessionStorage.setItem('bpf_account_type', acct);
+        sessionStorage.setItem('bpf_account_type', targetAcct);
         if (detectedId) {
           try {
             window.sessionStorage.setItem('bpf_quotex_account_id', detectedId);
@@ -979,8 +1131,8 @@
           setSyncBtnText('⏳ Trades পেজে যাওয়া হচ্ছে...');
         }
 
-        showToast('🚀 Trades হিস্টোরি পেজে নিয়ে যাওয়া হচ্ছে, সেখানে স্বয়ংক্রিয়ভাবে সিঙ্ক হবে...', 'info');
-        const targetUrl = `${window.location.origin}/en/trades?page=1&account=${acct}${detectedId ? `&detected_id=${detectedId}` : ''}`;
+        showToast('🚀 Demo Trades হিস্টোরি পেজে নিয়ে যাওয়া হচ্ছে, সেখানে স্বয়ংক্রিয়ভাবে সিঙ্ক হবে...', 'info');
+        const targetUrl = `${window.location.origin}/en/trades?page=1&account=${targetAcct}${detectedId ? `&detected_id=${detectedId}` : ''}`;
         setTimeout(() => {
           window.location.href = targetUrl;
         }, 150);
@@ -1075,7 +1227,9 @@
       currentIsReactivated = Boolean(data.isReactivated);
       currentReactivatedAt = data.reactivatedAt || null;
     }
-    if (data.challengeStartTime) {
+    if (data.serverEffectiveStartTime) {
+      currentChallengeStartTime = data.serverEffectiveStartTime;
+    } else if (data.challengeStartTime) {
       currentChallengeStartTime = data.challengeStartTime;
     } else if (data.challengeStartedAt) {
       currentChallengeStartTime = new Date(data.challengeStartedAt).getTime();
@@ -1204,6 +1358,7 @@
     try {
       const data = await callApiViaBackground('/api/extension/heartbeat', {
         traderId: config.traderId,
+        extensionVersion: EXTENSION_VERSION,
         status: 'online',
         accountType,
         detectedBrokerAccountId: detectedId,
@@ -1248,23 +1403,60 @@
   window.addEventListener('beforeunload', sendDisconnectSignal);
   window.addEventListener('pagehide', sendDisconnectSignal);
 
-  // 9. Parse Quotex Trade History Table from Document with Turbo/Timeframe Support
-  function parseQuotexTradesFromDoc(doc, forcedAccountType) {
-    const trades = [];
-    const accountType = forcedAccountType || detectAccountType();
-    const activeOffsetMin = scanQuotexBrokerTimezone();
-
-    let rows = Array.from(doc.querySelectorAll('table tbody tr, .trades-table__row, [class*="trades-table"] [class*="row"], [class*="trade-item"], [class*="trades-list"] > div, [class*="trade-history"] [class*="item"]'));
+  // 9. Parse Quotex Trade History Table & Mobile Cards from Document with Turbo/Timeframe Support
+  function findUniversalQuotexTradeRows(doc) {
+    let rows = Array.from(doc.querySelectorAll(
+      'table tbody tr, .trades-table__row, [class*="trades-table"] [class*="row"], [class*="deals-list"] > div, [class*="deal-item"], [class*="trade-item"], [class*="trades-list"] > div, [class*="trade-history"] [class*="item"]'
+    ));
     if (rows.length === 0) {
       rows = Array.from(doc.querySelectorAll('[class*="table"] [class*="row"]'));
     }
+
+    // Remove ancestor wrapper elements that contain smaller matched rows (prevents merging multiple mobile cards)
+    if (rows.length > 1) {
+      rows = rows.filter(r => !rows.some(other => other !== r && r.contains(other)));
+    }
+
+    // Filter out rows that accidentally contain multiple trade UUIDs (parent list wrapper)
+    rows = rows.filter(r => {
+      const txt = r.innerText || '';
+      const uuids = txt.match(/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/gi);
+      return !uuids || uuids.length <= 1;
+    });
+
+    // Universal UUID Card Fallback for Mobile Quotex & obfuscated CSS builds
+    if (rows.length === 0) {
+      const candidates = Array.from(doc.querySelectorAll('tr, li, article, div')).filter(el => {
+        if (el.closest && el.closest('#bpf-sync-widget-root')) return false;
+        const txt = el.innerText || '';
+        if (txt.length < 30 || txt.length > 1500) return false;
+        const uuids = txt.match(/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/gi);
+        if (!uuids || uuids.length !== 1) return false;
+        const hasDate = /\d{1,2}[\/\.-]\d{1,2}[\/\.-]\d{4}/.test(txt);
+        const hasMoney = /[$€₹৳]/.test(txt);
+        return hasDate && hasMoney;
+      });
+      // Keep only the innermost card element for each single UUID
+      rows = candidates.filter(el => !candidates.some(child => child !== el && el.contains(child)));
+    }
+
+    return rows;
+  }
+
+  function parseQuotexTradesFromDoc(doc, forcedAccountType) {
+    const trades = [];
+    const docSelectedAcct = detectTradesPageSelectedAccount(doc);
+    const accountType = docSelectedAcct || forcedAccountType || detectAccountType();
+    const activeOffsetMin = scanQuotexBrokerTimezone(doc === document ? document : undefined);
+
+    const rows = findUniversalQuotexTradeRows(doc);
 
     rows.forEach((row) => {
       const text = row.innerText || '';
       if (text.includes('Asset') && text.includes('Profit') && !text.includes('$') && !text.includes('€') && !text.includes('OTC')) return;
 
       const cells = Array.from(row.querySelectorAll('td, [class*="col"], [class*="cell"]'));
-      const hasTradeCurrency = /([A-Z]{3}\/[A-Z]{3}|OTC)/i.test(text);
+      const hasTradeCurrency = /([A-Z]{2,5}\/[A-Z]{2,5}|OTC|[a-f0-9]{8}-[a-f0-9]{4}-)/i.test(text);
       const hasQuoteOrAmount = /\d+\.?\d*\s*[$€₹৳]/.test(text) || /[$€₹৳]\s*\d+\.?\d*/.test(text);
 
       if (cells.length < 5 && (!hasTradeCurrency || !hasQuoteOrAmount)) return;
@@ -1272,11 +1464,11 @@
       try {
         // A. Asset
         let asset = '';
-        const pairMatch = text.match(/([A-Z]{3}\/[A-Z]{3}(\s*\(?OTC\)?)?|[A-Z]{6}(\s*\(?OTC\)?)?)/i);
+        const pairMatch = text.match(/([A-Z]{2,5}\/[A-Z]{2,5}(\s*\(?OTC\)?)?|[A-Z]{6}(\s*\(?OTC\)?)?|[A-Za-z0-9]+\s*\(OTC\))/i);
         if (pairMatch) {
           asset = pairMatch[0].trim();
         } else if (cells[0]) {
-          asset = cells[0].innerText.trim();
+          asset = (cells[0].innerText || '').split('\n')[0].trim();
         }
 
         // B. Ticket ID & Payout %
@@ -1285,8 +1477,7 @@
         const uuidMatch = text.match(/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/i);
         if (uuidMatch) ticketId = uuidMatch[0].toLowerCase();
         
-        // Match exact Quotex payout percentage (e.g. 93%, 92%, 85%)
-        // Do NOT use trailing \b after '%' because '%' is non-word character!
+        // Match exact Quotex payout percentage (e.g. 93%, 92%, 89%, 85%)
         const payoutMatch = text.match(/\b(\d{1,3})\s*%/);
         if (payoutMatch) payout = `${payoutMatch[1]}%`;
 
@@ -1308,7 +1499,8 @@
         if (allTimeMatches.length >= 2) closeTime = allTimeMatches[1];
 
         cells.forEach(c => {
-          const timeMatch = c.innerText.match(/\d{1,2}[\/\.-]\d{1,2}[\/\.-]\d{4},?\s*\d{1,2}:\d{1,2}:\d{1,2}/);
+          const cTxt = c.innerText || '';
+          const timeMatch = cTxt.match(/\d{1,2}[\/\.-]\d{1,2}[\/\.-]\d{4},?\s*\d{1,2}:\d{1,2}:\d{1,2}/);
           if (timeMatch && !openTime) {
             openTime = timeMatch[0];
           } else if (timeMatch && !closeTime && timeMatch[0] !== openTime) {
@@ -1316,51 +1508,89 @@
           }
         });
 
-        const openQMatch = text.match(/Opening quote:?\s*(\d+\.?\d*)/i);
+        // Mobile labeled format ("Opening quote ... 1337.26 26/11/2026") & Desktop cell format ("288.463\n28/05/2026")
+        const openQMatch = text.match(/Opening\s*quote[\s:.\-]*(\d+\.?\d*)/i);
         if (openQMatch) openQuote = openQMatch[1];
-        const closeQMatch = text.match(/Closing quote:?\s*(\d+\.?\d*)/i);
+        const closeQMatch = text.match(/Closing\s*quote[\s:.\-]*(\d+\.?\d*)/i);
         if (closeQMatch) closeQuote = closeQMatch[1];
 
-        // E. Amount & Direction
+        if (!openQuote || !closeQuote) {
+          const quoteBeforeTime = Array.from(
+            text.matchAll(/(?:^|[\s\n\r])(\d+\.\d+)\s+\d{1,2}[\/\.-]\d{1,2}[\/\.-]\d{4}/g)
+          ).map(m => m[1]);
+          if (!openQuote && quoteBeforeTime.length >= 1) openQuote = quoteBeforeTime[0];
+          if (!closeQuote && quoteBeforeTime.length >= 2) closeQuote = quoteBeforeTime[1];
+        }
+
+        // E & F. Amount & Profit (Mobile Card Layout vs Desktop Table Layout)
         let amount = 0;
-        let direction = 'CALL';
-        const amtMatch = text.match(/Amount:?\s*(\d+\.?\d*)\s*[$€₹৳]/i) || text.match(/Amount:?\s*[$€₹৳]\s*(\d+\.?\d*)/i);
-        if (amtMatch) {
-          amount = parseFloat(amtMatch[1]);
-        } else {
-          cells.forEach(c => {
-            const cText = c.innerText;
-            if ((cText.includes('$') || cText.includes('€') || cText.includes('₹') || cText.includes('৳')) && !amount) {
-              const m = cText.match(/(\d+\.?\d*)\s*[$€₹৳]/) || cText.match(/[$€₹৳]\s*(\d+\.?\d*)/);
-              if (m) amount = parseFloat(m[1]);
-            }
-          });
-        }
-
-        if (text.includes('↓') || row.innerHTML.includes('down') || row.innerHTML.includes('arrow-down') || row.innerHTML.includes('red') || /put/i.test(text)) {
-          direction = 'PUT';
-        } else if (text.includes('↑') || row.innerHTML.includes('up') || row.innerHTML.includes('arrow-up') || row.innerHTML.includes('green') || /call/i.test(text)) {
-          direction = 'CALL';
-        }
-
-        // F. Profit & Result (WIN / LOSS / REFUND)
         let profit = 0;
-        let result = 'LOSS';
-        const allMoneyMatches = Array.from(text.matchAll(/(\d+\.?\d*)\s*[$€₹৳]/g)).map(m => parseFloat(m[1]));
-        if (allMoneyMatches.length > 0) {
+        const hasMobileAmountLabel = /\bAmount\b/i.test(text);
+
+        if (hasMobileAmountLabel) {
+          // Mobile Card Layout: Profit is in card header ("USD/NGN (OTC) 1.89 $"), Amount is at bottom ("Amount ... ↑ 1.00 $")
+          const amtMatch = text.match(/Amount[\s:.\-↑↓▲▼]*(\d+\.?\d*)\s*[$€₹৳]/i) ||
+                           text.match(/Amount[\s:.\-↑↓▲▼]*[$€₹৳]\s*(\d+\.?\d*)/i);
+          if (amtMatch) {
+            amount = parseFloat(amtMatch[1]);
+          }
+          const profLabelMatch = text.match(/Profit[\s:.\-]*(\d+\.?\d*)\s*[$€₹৳]/i) ||
+                                 text.match(/Profit[\s:.\-]*[$€₹৳]\s*(\d+\.?\d*)/i);
+          if (profLabelMatch) {
+            profit = parseFloat(profLabelMatch[1]);
+          } else {
+            // Strip the "Amount ... $" segment and extract header Profit money value
+            const textWithoutAmount = text.replace(/Amount[\s:.\-↑↓▲▼]*(?:\d+\.?\d*\s*[$€₹৳]|[$€₹৳]\s*\d+\.?\d*)/i, '');
+            const remMoney = Array.from(textWithoutAmount.matchAll(/(?:(\d+\.?\d*)\s*[$€₹৳]|[$€₹৳]\s*(\d+\.?\d*))/g))
+              .map(m => parseFloat(m[1] || m[2]));
+            if (remMoney.length > 0) {
+              profit = remMoney[0];
+            }
+          }
+        } else {
+          // Desktop Table Layout: Columns are [Asset, Info, Chart, Open, Close, IP, Amount, Profit]
+          const allMoneyMatches = Array.from(text.matchAll(/(?:(\d+\.?\d*)\s*[$€₹৳]|[$€₹৳]\s*(\d+\.?\d*))/g))
+            .map(m => parseFloat(m[1] || m[2]));
           if (allMoneyMatches.length >= 2) {
-            profit = allMoneyMatches[0];
-          } else if (allMoneyMatches.length === 1 && allMoneyMatches[0] !== amount) {
-            profit = allMoneyMatches[0];
+            amount = allMoneyMatches[0];
+            profit = allMoneyMatches[allMoneyMatches.length - 1];
+          } else if (allMoneyMatches.length === 1) {
+            amount = allMoneyMatches[0];
+          }
+          const lastCell = cells[cells.length - 1];
+          if (lastCell && !/\bAmount\b/i.test(lastCell.innerText || '')) {
+            const profMatch = (lastCell.innerText || '').match(/(\d+\.?\d*)\s*[$€₹৳]/) ||
+                              (lastCell.innerText || '').match(/[$€₹৳]\s*(\d+\.?\d*)/);
+            if (profMatch) profit = parseFloat(profMatch[1]);
           }
         }
-        const lastCell = cells[cells.length - 1];
-        if (lastCell) {
-          const profMatch = lastCell.innerText.match(/(\d+\.?\d*)\s*[$€₹৳]/) || lastCell.innerText.match(/[$€₹৳]\s*(\d+\.?\d*)/);
-          if (profMatch) profit = parseFloat(profMatch[1]);
+
+        // Direction (CALL vs PUT) — check explicit arrows/icons first (avoid flag SVG or red loss text false positives!)
+        let direction = 'CALL';
+        const htmlLower = (row.innerHTML || '').toLowerCase();
+        const hasDownArrow = text.includes('↓') || text.includes('▼') ||
+          /(?:arrow-down|icon-down|caret-down|deal-down|trades-table__direction--down|direction-down|\bput\b)/.test(htmlLower);
+        const hasUpArrow = text.includes('↑') || text.includes('▲') ||
+          /(?:arrow-up|icon-up|caret-up|deal-up|trades-table__direction--up|direction-up|\bcall\b)/.test(htmlLower);
+
+        if (hasDownArrow && !hasUpArrow) {
+          direction = 'PUT';
+        } else if (hasUpArrow && !hasDownArrow) {
+          direction = 'CALL';
+        } else if (openQuote && closeQuote) {
+          const oQ = parseFloat(openQuote);
+          const cQ = parseFloat(closeQuote);
+          if (oQ > 0 && cQ > 0 && Math.abs(oQ - cQ) >= 0.000001) {
+            if (profit > amount) {
+              direction = cQ > oQ ? 'CALL' : 'PUT';
+            } else if (profit === 0 && amount > 0) {
+              direction = cQ < oQ ? 'CALL' : 'PUT';
+            }
+          }
         }
-        // Determine definitive Result:
-        // 1. Check Refund / Tie: In binary options, gross return == investment stake means net P&L is 0 (refund/tie)
+
+        // Result (WIN / LOSS / REFUND)
+        let result = 'LOSS';
         const isTieOrRefund = (amount > 0 && Math.abs(profit - amount) < 0.005) ||
                               (openQuote && closeQuote && openQuote !== '0.00' && Math.abs(parseFloat(openQuote) - parseFloat(closeQuote)) < 0.000001) ||
                               text.toLowerCase().includes('refund') || text.toLowerCase().includes('tie') || text.toLowerCase().includes('equal');
@@ -1452,24 +1682,61 @@
     }
   }
 
-  // 10. Multi-Page Auto-Pagination Scanner (With Zero-Tolerance for Reactivated Challenges)
+  // 10. Multi-Page Auto-Pagination Scanner (With Demo Auto-Switch & Timezone Fallback Forwarding)
   async function collectAllChallengeTrades(acctType, challengeStartTime, isReactivated = false) {
     const allCollectedTrades = [];
     const seenTicketIds = new Set();
     let pagesScanned = 0;
+    let liveAccountSelectedWarning = false;
     const SAFETY_GRACE_BUFFER_MS = 5 * 60 * 1000; // 5 minutes grace window for initial fresh challenges
-    // If reactivated, ZERO tolerance: strictly count trades executed on or after reactivation time!
     const effectiveMinTime = isReactivated ? challengeStartTime : (challengeStartTime - SAFETY_GRACE_BUFFER_MS);
 
+    // If user is on /en/trades with "Live Account" selected, attempt auto-switching to "Demo Account" first
+    let currentFilterAcct = detectTradesPageSelectedAccount(document);
+    if (currentFilterAcct === 'live') {
+      const switched = await ensureDemoAccountSelectedOnTradesPage();
+      currentFilterAcct = detectTradesPageSelectedAccount(document);
+      if (switched || currentFilterAcct === 'demo') {
+        acctType = 'demo';
+        updateWidgetStatus();
+      }
+    }
+
     // Parse Page 1 from currently rendered DOM
-    const page1 = parseQuotexTradesFromDoc(document, acctType);
+    let page1 = parseQuotexTradesFromDoc(document, acctType);
     pagesScanned++;
+
+    // If still showing Live Account on screen, try fetching ?page=1&account=demo directly to see if Demo trades are returned
+    if (currentFilterAcct === 'live') {
+      liveAccountSelectedWarning = true;
+      const liveTickets = new Set((page1.trades || []).map(t => t.ticketId).filter(Boolean));
+      try {
+        const demoUrl = buildQuotexPageUrl(window.location.href, 1, 'demo');
+        const demoRes = await fetch(demoUrl, { credentials: 'include' });
+        if (demoRes.ok) {
+          const demoHtml = await demoRes.text();
+          const demoDoc = new DOMParser().parseFromString(demoHtml, 'text/html');
+          const fetchedFilter = detectTradesPageSelectedAccount(demoDoc);
+          const demoParsed = parseQuotexTradesFromDoc(demoDoc, 'demo');
+          const distinctDemoTrades = (demoParsed.trades || []).filter(t => t.ticketId && !liveTickets.has(t.ticketId));
+          if (fetchedFilter === 'demo' || distinctDemoTrades.length > 0) {
+            page1 = { trades: distinctDemoTrades.map(t => ({ ...t, accountType: 'demo' })), accountType: 'demo' };
+            acctType = 'demo';
+            liveAccountSelectedWarning = false;
+          }
+        }
+      } catch (e) {}
+    }
+
+    // If still locked onto Live Account, return immediately with liveAccountSelectedWarning so user gets clear instructions
+    if (liveAccountSelectedWarning) {
+      return { trades: [], pagesScanned, liveAccountSelectedWarning: true, effectiveAccountType: 'live' };
+    }
 
     let reachedOlderTrades = false;
 
     for (const t of page1.trades) {
       if (!t.ticketId) continue;
-      // Filter out trades strictly older than challenge start time / reactivation time
       if (challengeStartTime && t.openTimestamp && t.openTimestamp < effectiveMinTime) {
         reachedOlderTrades = true;
         continue;
@@ -1480,9 +1747,19 @@
       }
     }
 
+    // Fallback: If Page 1 has recent trades (within 14h of challengeStartTime) that were filtered out only by client clock/offset,
+    // forward them to the server so server.js performs authoritative UTC verification and returns exact Bengali diagnostics!
+    if (allCollectedTrades.length === 0 && page1.trades.length > 0 && challengeStartTime) {
+      const tzWindowMin = challengeStartTime - (14 * 60 * 60 * 1000);
+      const nearCandidates = page1.trades.filter(t => t.ticketId && t.openTimestamp >= tzWindowMin);
+      if (nearCandidates.length > 0) {
+        return { trades: nearCandidates, pagesScanned, effectiveAccountType: acctType };
+      }
+    }
+
     // If Page 1 already encountered older trades or has few trades, no need to paginate
     if (reachedOlderTrades || page1.trades.length < 15) {
-      return { trades: allCollectedTrades, pagesScanned };
+      return { trades: allCollectedTrades, pagesScanned, effectiveAccountType: acctType };
     }
 
     // Fetch older pages (page 2 up to 20) until reaching trades before challenge start
@@ -1527,7 +1804,7 @@
       }
     }
 
-    return { trades: allCollectedTrades, pagesScanned };
+    return { trades: allCollectedTrades, pagesScanned, effectiveAccountType: acctType };
   }
 
   // 11. Send Trades to Prop Firm Server (via Background Bridge to bypass page CSP)
@@ -1563,6 +1840,7 @@
 
     const payload = {
       traderId: config.traderId,
+      extensionVersion: EXTENSION_VERSION,
       accountType,
       source: 'quotex',
       detectedBrokerAccountId: detectedId ? String(detectedId).replace(/[^0-9]/g, '') : null,
@@ -1580,8 +1858,8 @@
     let attempts = 0;
     const interval = setInterval(() => {
       attempts++;
-      const rows = document.querySelectorAll('table tbody tr, .trades-table__row, [class*="trades-table"] [class*="row"]');
-      const noData = document.querySelector('.no-data, [class*="no-data"]');
+      const rows = findUniversalQuotexTradeRows(document);
+      const noData = document.querySelector('.no-data, [class*="no-data"], [class*="empty"]');
 
       if (rows.length > 0 || noData || attempts >= maxAttempts) {
         clearInterval(interval);
@@ -1637,8 +1915,21 @@
         } catch (e) {}
       }
 
-      const acctType = detectAccountType();
-      const { trades, pagesScanned } = await collectAllChallengeTrades(acctType, currentChallengeStartTime, currentIsReactivated);
+      const initialAcctType = detectAccountType();
+      const scanRes = await collectAllChallengeTrades(initialAcctType, currentChallengeStartTime, currentIsReactivated);
+      const trades = scanRes.trades;
+      const pagesScanned = scanRes.pagesScanned;
+      const acctType = scanRes.effectiveAccountType || initialAcctType;
+
+      if (scanRes.liveAccountSelectedWarning) {
+        showToast('⚠️ আপনার Quotex-এ বর্তমানে "Live Account" সিলেক্ট করা আছে! উপরে ডানপাশে বা "Account Type" অপশন থেকে "Demo Account" সিলেক্ট করে আবার ⚡ Sync Trades চাপুন।', 'error');
+        if (btn) {
+          btn.disabled = false;
+          setSyncBtnText('⚡ Sync Trades');
+        }
+        isSyncing = false;
+        return;
+      }
 
       if (!trades || trades.length === 0) {
         showToast('ℹ️ চ্যালেঞ্জ শুরু হওয়ার পরের কোনো নতুন ট্রেড পাওয়া যায়নি। নতুন ট্রেড নেওয়ার পর পুনরায় চেষ্টা করুন।', 'info');
@@ -1769,15 +2060,22 @@
           }
 
           if (!window.location.pathname.includes('/trades')) {
-            const acct = detectAccountType();
             sessionStorage.setItem('bpf_auto_sync_target', 'true');
-            window.location.href = `${window.location.origin}/en/trades?page=1&account=${acct}`;
-            sendResponse({ success: true, message: 'Trades অপশনে নেওয়া হচ্ছে...' });
+            window.location.href = `${window.location.origin}/en/trades?page=1&account=demo${detectedId ? `&detected_id=${detectedId}` : ''}`;
+            sendResponse({ success: true, message: 'Demo Trades অপশনে নেওয়া হচ্ছে...' });
           } else {
-            const acct = detectAccountType();
-            collectAllChallengeTrades(acct, currentChallengeStartTime, currentIsReactivated).then(({ trades, pagesScanned }) => {
+            const initialAcct = detectAccountType();
+            collectAllChallengeTrades(initialAcct, currentChallengeStartTime, currentIsReactivated).then((scanRes) => {
+              if (scanRes.liveAccountSelectedWarning) {
+                const liveErrMsg = '⚠️ বর্তমানে Quotex-এ "Live Account" সিলেক্ট করা আছে! "Account Type" থেকে "Demo Account" সিলেক্ট করে আবার Sync চাপুন।';
+                showToast(liveErrMsg, 'error');
+                sendResponse({ success: false, error: liveErrMsg });
+                return;
+              }
+              const { trades, pagesScanned } = scanRes;
+              const acct = scanRes.effectiveAccountType || initialAcct;
               if (!trades || trades.length === 0) {
-                sendResponse({ success: false, error: 'চ্যালেঞ্জের কোনো ট্রেড পাওয়া যায়নি।' });
+                sendResponse({ success: false, error: 'চ্যালেঞ্জের কোনো নতুন ট্রেড পাওয়া যায়নি।' });
                 return;
               }
               postTradesToServer(trades, acct).then(res => {

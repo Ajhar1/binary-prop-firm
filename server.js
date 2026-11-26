@@ -6548,6 +6548,10 @@ app.post('/api/user/session-audit-upload', authenticateToken, async (req, res) =
     else if (activeChallenge.startedAt) effectiveStartTime = new Date(activeChallenge.startedAt).getTime();
     else effectiveStartTime = new Date(activeChallenge.createdAt).getTime();
 
+    const auditMinAllowedTime = activeChallenge.reactivatedAt
+      ? effectiveStartTime
+      : (effectiveStartTime - (5 * 60 * 1000));
+
     // Read synced trades
     const allSynced = readJson(SYNCED_TRADES_FILE, []);
     const candidateTrades = allSynced.filter(t => {
@@ -6561,7 +6565,7 @@ app.post('/api/user/session-audit-upload', authenticateToken, async (req, res) =
       if (!tTick || usedTicketIds.has(tTick)) return false;
       const tradeTime = getTradeExecutionTime(t);
       if (latestPastSessionCutoff > 0 && tradeTime <= (latestPastSessionCutoff + 1000)) return false;
-      if (effectiveStartTime > 0 && tradeTime < (effectiveStartTime - 1000)) return false;
+      if (effectiveStartTime > 0 && tradeTime < auditMinAllowedTime) return false;
       return true;
     });
 
@@ -7276,73 +7280,81 @@ setInterval(() => {
   }
 }, 15000);
 
-// Helper to parse Quotex and broker timestamps (DD/MM/YYYY, HH:MM:SS or ISO)
-function parseQuotexDate(str, clientTzOffset, brokerTzOffset) {
-  if (!str) return 0;
-  if (typeof str === 'number') return str;
-  const clean = String(str).trim();
-
-  // If clean string is ISO 8601
-  if (clean.includes('T') && (clean.endsWith('Z') || clean.includes('+') || clean.includes('-'))) {
-    const parsedIso = new Date(clean).getTime();
-    if (!isNaN(parsedIso)) return parsedIso;
-  }
-
-  // Support DD/MM/YYYY, DD.MM.YYYY, DD-MM-YYYY
+// Helper to parse raw Quotex date components as UTC+0 epoch milliseconds (for future-clock detection)
+function parseRawQuotexUtcZeroMs(str) {
+  if (!str || typeof str !== 'string') return 0;
+  const clean = str.trim();
   const mDmy = clean.match(/^(\d{1,2})[\/\.-](\d{1,2})[\/\.-](\d{4})(?:,?\s*(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
   if (mDmy) {
     let day = parseInt(mDmy[1], 10);
-    let month = parseInt(mDmy[2], 10) - 1; // 0-indexed
+    let month = parseInt(mDmy[2], 10) - 1;
     let year = parseInt(mDmy[3], 10);
     let hour = parseInt(mDmy[4] || '0', 10);
     let min = parseInt(mDmy[5] || '0', 10);
     let sec = parseInt(mDmy[6] || '0', 10);
-
     if (month > 11 && day <= 12) {
       const temp = day;
       day = month + 1;
       month = temp - 1;
     }
+    return Date.UTC(year, month, day, hour, min, sec);
+  }
+  const mYmd = clean.match(/^(\d{4})[\/\.-](\d{1,2})[\/\.-](\d{1,2})(?:[T\s](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+  if (mYmd && !clean.endsWith('Z') && !/[+-]\d{2}:?\d{2}$/.test(clean)) {
+    return Date.UTC(
+      parseInt(mYmd[1], 10),
+      parseInt(mYmd[2], 10) - 1,
+      parseInt(mYmd[3], 10),
+      parseInt(mYmd[4] || '0', 10),
+      parseInt(mYmd[5] || '0', 10),
+      parseInt(mYmd[6] || '0', 10)
+    );
+  }
+  return 0;
+}
 
-    // If explicit broker UTC offset is provided (in minutes, e.g. -360 for UTC-6 or hours, e.g. -6)
-    if (typeof brokerTzOffset === 'number' && !isNaN(brokerTzOffset)) {
-      const offsetMs = Math.abs(brokerTzOffset) > 24
-        ? (brokerTzOffset * 60 * 1000)
-        : (brokerTzOffset * 60 * 60 * 1000);
-      return Date.UTC(year, month, day, hour, min, sec) - offsetMs;
-    }
+// Helper to parse Quotex and broker timestamps (DD/MM/YYYY, HH:MM:SS or ISO)
+function parseQuotexDate(str, clientTzOffset, brokerTzOffset, referenceNowMs) {
+  if (!str) return 0;
+  if (typeof str === 'number') return str;
+  const clean = String(str).trim();
 
-    // If client timezone offset is provided (in minutes, e.g. -360 for UTC+6)
-    if (typeof clientTzOffset === 'number' && !isNaN(clientTzOffset)) {
-      return Date.UTC(year, month, day, hour, min, sec) + (clientTzOffset * 60 * 1000);
-    }
-
-    const serverOffset = new Date().getTimezoneOffset();
-    if (serverOffset === 0) {
-      return Date.UTC(year, month, day, hour, min, sec) - (6 * 60 * 60 * 1000);
-    }
-
-    return new Date(year, month, day, hour, min, sec).getTime();
+  // If clean string is ISO 8601 with explicit Z or timezone offset
+  if (clean.includes('T') && (clean.endsWith('Z') || /[+-]\d{2}:?\d{2}$/.test(clean))) {
+    const parsedIso = new Date(clean).getTime();
+    if (!isNaN(parsedIso)) return parsedIso;
   }
 
-  // Support YYYY-MM-DD
-  const mYmd = clean.match(/^(\d{4})[\/\.-](\d{1,2})[\/\.-](\d{1,2})(?:[T\s](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
-  if (mYmd) {
-    let year = parseInt(mYmd[1], 10);
-    let month = parseInt(mYmd[2], 10) - 1;
-    let day = parseInt(mYmd[3], 10);
-    let hour = parseInt(mYmd[4] || '0', 10);
-    let min = parseInt(mYmd[5] || '0', 10);
-    let sec = parseInt(mYmd[6] || '0', 10);
+  const utcZeroMs = parseRawQuotexUtcZeroMs(clean);
+  if (utcZeroMs > 0) {
+    const nowRef = (typeof referenceNowMs === 'number' && referenceNowMs > 0) ? referenceNowMs : Date.now();
+    const FUTURE_TOLERANCE_MS = 3 * 60 * 1000;
 
+    // 1. If explicit broker UTC offset is provided (in minutes e.g. 0, 240, 360, -360 or hours e.g. 4, -6)
     if (typeof brokerTzOffset === 'number' && !isNaN(brokerTzOffset)) {
       const offsetMs = Math.abs(brokerTzOffset) > 24
         ? (brokerTzOffset * 60 * 1000)
         : (brokerTzOffset * 60 * 60 * 1000);
-      return Date.UTC(year, month, day, hour, min, sec) - offsetMs;
+      const candidateMs = utcZeroMs - offsetMs;
+      // Guard against stale negative offset pushing closed trade into the future
+      if (candidateMs > (nowRef + 5 * 60 * 1000) && utcZeroMs <= (nowRef + 5 * 60 * 1000)) {
+        return utcZeroMs;
+      }
+      return candidateMs;
     }
 
-    return new Date(year, month, day, hour, min, sec).getTime();
+    // 2. When brokerTzOffset is null/omitted:
+    // Quotex's default timezone on web & mobile is UTC (UTC+0, which has no +/- sign in UI).
+    // ONLY apply local/client positive offset if interpreting as UTC+0 places this closed trade in the future!
+    if (utcZeroMs > (nowRef + FUTURE_TOLERANCE_MS)) {
+      if (typeof clientTzOffset === 'number' && !isNaN(clientTzOffset)) {
+        const localAdjusted = utcZeroMs + (clientTzOffset * 60 * 1000);
+        if (localAdjusted <= (nowRef + 5 * 60 * 1000)) return localAdjusted;
+      }
+      return utcZeroMs - (6 * 60 * 60 * 1000);
+    }
+
+    return utcZeroMs;
   }
 
   const parsed = new Date(clean).getTime();
@@ -7350,20 +7362,41 @@ function parseQuotexDate(str, clientTzOffset, brokerTzOffset) {
 }
 
 // Consistent trade timestamp resolver across all formats
-function getTradeExecutionTime(t, clientTzOffset, brokerTzOffset) {
+function getTradeExecutionTime(t, clientTzOffset, brokerTzOffset, referenceNowMs) {
   if (!t) return 0;
-  if (typeof t.openTimestamp === 'number' && t.openTimestamp > 0) return t.openTimestamp;
+  const effBrokerOffset = (typeof brokerTzOffset === 'number' && !isNaN(brokerTzOffset))
+    ? brokerTzOffset
+    : ((typeof t.brokerTzOffset === 'number' && !isNaN(t.brokerTzOffset)) ? t.brokerTzOffset : null);
+  const effClientOffset = (typeof clientTzOffset === 'number' && !isNaN(clientTzOffset))
+    ? clientTzOffset
+    : ((typeof t.clientTzOffset === 'number' && !isNaN(t.clientTzOffset)) ? t.clientTzOffset : undefined);
+  const refNow = (typeof referenceNowMs === 'number' && referenceNowMs > 0)
+    ? referenceNowMs
+    : ((t.syncedAt ? new Date(t.syncedAt).getTime() : 0) || Date.now());
+
+  // Re-parse raw Quotex openTime when brokerTzOffset was null (heals legacy v1.1.0 -6h shift on UTC+0 accounts)
+  if (t.openTime && effBrokerOffset === null && parseRawQuotexUtcZeroMs(String(t.openTime)) > 0) {
+    const healedMs = parseQuotexDate(t.openTime, effClientOffset, null, refNow);
+    if (healedMs > 0) return healedMs;
+  }
+
+  if (typeof t.openTimestamp === 'number' && t.openTimestamp > 0) {
+    if (t.openTimestamp <= (refNow + 5 * 60 * 1000)) return t.openTimestamp;
+  }
   if (t.openTimeIso) {
     const d = new Date(t.openTimeIso).getTime();
-    if (!isNaN(d) && d > 0) return d;
+    if (!isNaN(d) && d > 0 && d <= (refNow + 5 * 60 * 1000)) return d;
   }
-  if (typeof t.closeTimestamp === 'number' && t.closeTimestamp > 0) return t.closeTimestamp;
-  if (t.closeTimeIso) {
+  if (t.openTime) {
+    const pOpen = parseQuotexDate(t.openTime, effClientOffset, effBrokerOffset, refNow);
+    if (pOpen > 0) return pOpen;
+  }
+  if (typeof t.closeTimestamp === 'number' && t.closeTimestamp > 0 && effBrokerOffset !== null) return t.closeTimestamp;
+  if (t.closeTimeIso && effBrokerOffset !== null) {
     const d = new Date(t.closeTimeIso).getTime();
     if (!isNaN(d) && d > 0) return d;
   }
-  return parseQuotexDate(t.openTime, clientTzOffset, brokerTzOffset || t.brokerTzOffset) || 
-         parseQuotexDate(t.closeTime, clientTzOffset, brokerTzOffset || t.brokerTzOffset) || 
+  return parseQuotexDate(t.closeTime, effClientOffset, effBrokerOffset, refNow) || 
          new Date(t.syncedAt || 0).getTime() || 0;
 }
 
@@ -7518,16 +7551,25 @@ app.post('/api/extension/heartbeat', (req, res) => {
       broadcastExtensionStatus(activeChallenge.userId, liveStatus);
     }
 
+    // Legacy v1.1.0 extension shifts UTC+0 trade timestamps backward by local timezone offset (up to 14h) when brokerTzOffset is null.
+    // Sending a 14h timezone-safe window ONLY for legacy null-offset clients prevents false client-side drops while server sync-trades enforces strict effectiveStartTime!
+    const isLegacyNullTzClient = !req.body.extensionVersion && (req.body.brokerTzOffset === null || req.body.brokerTzOffset === undefined);
+    const clientSafeChallengeStartTime = isLegacyNullTzClient
+      ? Math.max(0, effectiveStartTime - (14 * 60 * 60 * 1000))
+      : effectiveStartTime;
+
     res.json({
       success: true,
       active: true,
       isDisqualified: false,
       challengeId: activeChallenge.id,
-      challengeStartTime: effectiveStartTime,
+      challengeStartTime: clientSafeChallengeStartTime,
+      serverEffectiveStartTime: effectiveStartTime,
       challengeStartedAt: new Date(effectiveStartTime).toISOString(),
       isReactivated: Boolean(activeChallenge.reactivatedAt),
       reactivatedAt: activeChallenge.reactivatedAt || null,
       registeredBrokerAccountId,
+      requiredAccountType: 'demo',
       brokerName: activeChallenge.brokerName || 'Quotex',
       timestamp: Date.now()
     });
@@ -8380,16 +8422,45 @@ app.post('/api/extension/sync-trades', (req, res) => {
       return res.status(400).json({ success: false, message: 'কোনো ট্রেড পাওয়া যায়নি।' });
     }
 
+    // Guard against syncing Live Account history into a Demo Challenge
+    const incomingAcctType = String(accountType || '').toLowerCase();
+    const allIncomingAreLive = incomingAcctType === 'live' && trades.every(t => String(t.accountType || accountType || '').toLowerCase() === 'live');
+    if (allIncomingAreLive) {
+      return res.json({
+        success: false,
+        wrongAccountType: true,
+        requiredAccountType: 'demo',
+        message: '⚠️ আপনার Quotex-এ বর্তমানে "Live Account" সিলেক্ট করা আছে! চ্যালেঞ্জের ট্রেড সিঙ্ক করতে Quotex-এর "Account Type" অপশন থেকে "Demo Account" সিলেক্ট করে আবার ⚡ Sync Trades চাপুন।'
+      });
+    }
+
     let allSynced = getSyncedTradesSafe();
     let newCount = 0;
     let didUpdateExisting = false;
     let filteredOldCount = 0;
     let filteredExpiredCount = 0;
     let duplicateCount = 0;
-    const nowIso = new Date().toISOString();
+    const syncNowMs = Date.now();
+    const nowIso = new Date(syncNowMs).toISOString();
     const clientTzOffset = req.body.clientTzOffset;
     const seenBatchTickets = new Set();
     const SAFETY_BUFFER_MS = 5 * 60 * 1000; // 5-minute safety grace window for clock/timezone variance
+
+    // Batch-level timezone offset resolution:
+    // If brokerTzOffset is null/omitted, check if any trade in the batch has a raw UTC+0 timestamp in the future (> syncNowMs + 3m).
+    // If yes, the trader's Quotex account is displaying local time; otherwise Quotex is in its default UTC+0 (0 min offset).
+    let resolvedBatchBrokerOffset = (typeof brokerTzOffset === 'number' && !isNaN(brokerTzOffset)) ? brokerTzOffset : null;
+    if (resolvedBatchBrokerOffset === null) {
+      const anyFutureUnderUtc0 = trades.some(t => {
+        const raw0 = parseRawQuotexUtcZeroMs(String(t && t.openTime || ''));
+        return raw0 > (syncNowMs + 3 * 60 * 1000);
+      });
+      if (anyFutureUnderUtc0) {
+        resolvedBatchBrokerOffset = (typeof clientTzOffset === 'number' && !isNaN(clientTzOffset)) ? -clientTzOffset : 360;
+      } else {
+        resolvedBatchBrokerOffset = 0;
+      }
+    }
 
     trades.forEach(t => {
       // Clean ticket ID
@@ -8402,8 +8473,16 @@ app.post('/api/extension/sync-trades', (req, res) => {
       }
       seenBatchTickets.add(ticketId);
 
-      // Parse accurate trade execution time
-      const tradeTime = getTradeExecutionTime(t, clientTzOffset, brokerTzOffset);
+      // Parse accurate trade execution time using verified batch broker offset
+      const tradeBrokerOffset = (typeof t.brokerTzOffset === 'number' && !isNaN(t.brokerTzOffset))
+        ? t.brokerTzOffset
+        : resolvedBatchBrokerOffset;
+      const tradeTime = (t.openTime && parseRawQuotexUtcZeroMs(String(t.openTime)) > 0)
+        ? parseQuotexDate(t.openTime, clientTzOffset, tradeBrokerOffset, syncNowMs)
+        : getTradeExecutionTime(t, clientTzOffset, tradeBrokerOffset, syncNowMs);
+      const closeTradeTime = (t.closeTime && parseRawQuotexUtcZeroMs(String(t.closeTime)) > 0)
+        ? parseQuotexDate(t.closeTime, clientTzOffset, tradeBrokerOffset, syncNowMs)
+        : (t.closeTimestamp || 0);
 
       // Check Time-Lock Filter:
       // If the challenge was reactivated, strictly count ONLY trades executed on or after reactivation time!
@@ -8423,10 +8502,29 @@ app.post('/api/extension/sync-trades', (req, res) => {
         return; // Filter out trades after challenge expiry
       }
 
-      // Compute exact payout percentage if missing or placeholder 90%
+      // Compute exact payout percentage & heal legacy mobile v1.1.0 lastCell (Amount -> Profit) overwrite
       let payout = (t.payout || '').trim();
       const tradeAmt = parseFloat(t.amount) || 0;
-      const tradeProf = parseFloat(t.profit) || 0;
+      let tradeProf = parseFloat(t.profit) || 0;
+      let healedMobileOutcome = null;
+
+      if (!req.body.extensionVersion && tradeAmt > 0 && Math.abs(tradeProf - tradeAmt) < 0.005) {
+        const openQ = parseFloat(t.openQuote);
+        const closeQ = parseFloat(t.closeQuote);
+        if (openQ > 0 && closeQ > 0 && Math.abs(openQ - closeQ) >= 0.000001) {
+          const dirUpper = String(t.direction || 'CALL').toUpperCase();
+          const isQuoteWin = (dirUpper === 'PUT') ? (closeQ < openQ) : (closeQ > openQ);
+          const pctVal = parseInt(String(payout || '85').replace(/[^0-9]/g, ''), 10) || 85;
+          if (isQuoteWin) {
+            tradeProf = Math.round(tradeAmt * (1 + pctVal / 100) * 100) / 100;
+            healedMobileOutcome = 'WIN';
+          } else {
+            tradeProf = 0;
+            healedMobileOutcome = 'LOSS';
+          }
+        }
+      }
+
       if ((!payout || payout === '90%') && tradeAmt > 0 && tradeProf > 0) {
         if (tradeProf > tradeAmt) {
           const calcP = Math.round(((tradeProf - tradeAmt) / tradeAmt) * 100);
@@ -8495,6 +8593,12 @@ app.post('/api/extension/sync-trades', (req, res) => {
         return;
       }
 
+      const resolvedTradeResult = healedMobileOutcome
+        ? healedMobileOutcome
+        : ((isTradeRefundServer({ ...t, amount: tradeAmt, profit: tradeProf }) || (tradeAmt > 0 && Math.abs(tradeProf - tradeAmt) < 0.005))
+            ? 'REFUND'
+            : (t.result || (tradeProf > tradeAmt ? 'WIN' : 'LOSS')));
+
       allSynced.push({
         id: `sync_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
         userId: activeChallenge.userId || user.id,
@@ -8510,22 +8614,20 @@ app.post('/api/extension/sync-trades', (req, res) => {
         direction: t.direction || 'CALL',
         openQuote: t.openQuote || '0.00',
         openTime: t.openTime || nowIso,
-        openTimestamp: t.openTimestamp || tradeTime,
-        openTimeIso: t.openTimeIso || (tradeTime ? new Date(tradeTime).toISOString() : nowIso),
+        openTimestamp: tradeTime || t.openTimestamp || 0,
+        openTimeIso: tradeTime ? new Date(tradeTime).toISOString() : (t.openTimeIso || nowIso),
         closeQuote: t.closeQuote || '0.00',
         closeTime: t.closeTime || nowIso,
-        closeTimestamp: t.closeTimestamp || 0,
-        closeTimeIso: t.closeTimeIso || '',
+        closeTimestamp: closeTradeTime || t.closeTimestamp || 0,
+        closeTimeIso: closeTradeTime ? new Date(closeTradeTime).toISOString() : (t.closeTimeIso || ''),
         durationSeconds: t.durationSeconds || 60,
         timeframe: t.timeframe || '1m',
-        amount: parseFloat(t.amount) || 0,
-        profit: parseFloat(t.profit) || 0,
-        result: (isTradeRefundServer(t) || ((parseFloat(t.amount) || 0) > 0 && Math.abs((parseFloat(t.profit) || 0) - (parseFloat(t.amount) || 0)) < 0.005))
-          ? 'REFUND'
-          : (t.result || (parseFloat(t.profit) > (parseFloat(t.amount) || 0) ? 'WIN' : 'LOSS')),
+        amount: tradeAmt,
+        profit: tradeProf,
+        result: resolvedTradeResult,
         accountType: (t.accountType || accountType || 'demo').toLowerCase(),
         source: source || 'quotex',
-        brokerTzOffset: (typeof brokerTzOffset === 'number') ? brokerTzOffset : (t.brokerTzOffset || null),
+        brokerTzOffset: tradeBrokerOffset,
         brokerTzStr: t.brokerTzStr || req.body.brokerTzStr || 'UTC',
         clientTzOffset: (typeof clientTzOffset === 'number') ? clientTzOffset : null,
         syncedAt: nowIso
@@ -8567,6 +8669,11 @@ app.post('/api/extension/sync-trades', (req, res) => {
       responseMessage = `সকল ${trades.length} টি ট্রেড ইতিমধ্যে সেভ রয়েছে (ডুপ্লিকেট এড়ানো হয়েছে)।`;
     }
 
+    const isLegacyNullTzSync = !req.body.extensionVersion && (req.body.brokerTzOffset === null || req.body.brokerTzOffset === undefined);
+    const clientSafeSyncStartTime = isLegacyNullTzSync
+      ? Math.max(0, effectiveStartTime - (14 * 60 * 60 * 1000))
+      : effectiveStartTime;
+
     res.json({
       success: true,
       addedCount: newCount,
@@ -8584,7 +8691,8 @@ app.post('/api/extension/sync-trades', (req, res) => {
       },
       isDisqualified: (activeChallenge.status === 'failed'),
       disqualificationReason: activeChallenge.failReasonText || null,
-      challengeStartTime: effectiveStartTime,
+      challengeStartTime: clientSafeSyncStartTime,
+      serverEffectiveStartTime: effectiveStartTime,
       challengeStartedAt: new Date(effectiveStartTime).toISOString(),
       isReactivated,
       reactivatedAt: activeChallenge.reactivatedAt || null,
@@ -8647,6 +8755,9 @@ app.get('/api/user/synced-trades', authenticateToken, (req, res) => {
 
     // Only return trades belonging to current active challenge and executed on/after activation time
     let didRepairOwnership = false;
+    const minAllowedViewTime = activeChallenge
+      ? (activeChallenge.reactivatedAt ? effectiveStartTime : (effectiveStartTime - (5 * 60 * 1000)))
+      : 0;
     const userTrades = activeChallenge ? allSynced.filter(t => {
       const isChallengeMatch = (t.challengeId === activeChallenge.id);
       const isUserMatch = (
@@ -8656,6 +8767,13 @@ app.get('/api/user/synced-trades', authenticateToken, (req, res) => {
         (activeChallenge && (t.userId === activeChallenge.userId || (t.userEmail && activeChallenge.userEmail && t.userEmail.toLowerCase() === activeChallenge.userEmail.toLowerCase())))
       );
       if (!isChallengeMatch && !isUserMatch) return false;
+
+      // Never pull trades from an older completed/failed challenge into a newly purchased challenge
+      if (effectiveStartTime > 0 && getTradeExecutionTime(t) < minAllowedViewTime) return false;
+      if (t.challengeId && t.challengeId !== activeChallenge.id && !isChallengeMatch) {
+        // Only re-bind unowned or post-activation trades if they occurred during this challenge window
+        if (getTradeExecutionTime(t) < effectiveStartTime) return false;
+      }
 
       // Auto-heal trade ownership: PERMANENTLY BIND TO THIS CHALLENGE
       if (!t.challengeId || t.challengeId !== activeChallenge.id || t.userId !== activeChallenge.userId || t.userEmail !== activeChallenge.userEmail) {
