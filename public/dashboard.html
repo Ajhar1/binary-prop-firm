@@ -7438,10 +7438,22 @@
 
         let currentActiveTab = 'overview';
         let activeTabSaveTimeout = null;
+        let userManuallySwitchedTab = false;
+        let initialTabRestoredFromCloud = false;
 
         // Tab Navigation
         function switchTab(tabId, el, skipCloudSave = false) {
+            if (!tabId) return;
+            // Normalize legacy 'pane-' prefix if passed anywhere
+            const cleanTabId = String(tabId).replace(/^pane-/, '') === 'history'
+                ? 'trade-history'
+                : String(tabId).replace(/^pane-/, '');
+            tabId = cleanTabId;
             currentActiveTab = tabId;
+            if (!skipCloudSave) {
+                userManuallySwitchedTab = true;
+                try { sessionStorage.setItem('bpf_dash_active_tab', tabId); } catch (e) {}
+            }
             document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
             document.querySelectorAll('.sidebar-item').forEach(i => i.classList.remove('active'));
             document.querySelectorAll('.mobile-nav-item').forEach(m => m.classList.remove('active'));
@@ -7553,6 +7565,7 @@
             localStorage.removeItem('aj_token');
             localStorage.removeItem('aj_user_name');
             localStorage.removeItem('aj_user_email');
+            try { sessionStorage.removeItem('bpf_dash_active_tab'); } catch (e) {}
             window.location.href = '/';
         }
 
@@ -7592,9 +7605,11 @@
                     document.getElementById('profPayoutWallet').value = currentUser.payoutWallet || '';
 
                     if (currentUser.preferredTheme && !localStorage.getItem('dash_theme_template')) {
+                        localStorage.setItem('dash_theme_template', currentUser.preferredTheme);
                         applyThemeTemplate(currentUser.preferredTheme, false);
                     }
                     if (currentUser.preferredLanguage && !localStorage.getItem('dash_selected_lang')) {
+                        localStorage.setItem('dash_selected_lang', currentUser.preferredLanguage);
                         changeLanguage(currentUser.preferredLanguage, false);
                     }
 
@@ -8098,6 +8113,31 @@
             }
         }
 
+        // Instant local cache helper for user challenges so Overview never flashes empty on mobile reload
+        function getChallengesCacheKey() {
+            const tok = (typeof token === 'string' && token.length >= 12) ? token.slice(-12) : 'default';
+            return `bpf_cached_challenges_${tok}`;
+        }
+
+        function hydrateChallengesFromCache() {
+            try {
+                const raw = localStorage.getItem(getChallengesCacheKey());
+                if (!raw) return;
+                const cached = JSON.parse(raw);
+                if (Array.isArray(cached) && cached.length > 0 && (!myChallenges || myChallenges.length === 0)) {
+                    myChallenges = cached;
+                    myChallenges.sort((a, b) => new Date(b.createdAt || b.activatedAt || 0) - new Date(a.createdAt || a.activatedAt || 0));
+                    const runningCh = myChallenges.find(c => c.status === 'in_progress');
+                    const pendingCh = myChallenges.find(c => c.status === 'pending_approval');
+                    const passedCh = myChallenges.find(c => c.status === 'passed');
+                    const failedCh = myChallenges.find(c => c.status === 'failed');
+                    const rejectedCh = myChallenges.find(c => c.status === 'rejected');
+                    currentDisplayedChallenge = runningCh || pendingCh || passedCh || failedCh || rejectedCh || myChallenges[0] || null;
+                    renderActiveChallenge(currentDisplayedChallenge);
+                }
+            } catch (e) {}
+        }
+
         // Fetch Challenges
         async function fetchChallenges() {
             try {
@@ -8109,6 +8149,9 @@
                     myChallenges = data.challenges || [];
                     // Sort challenges newest first
                     myChallenges.sort((a, b) => new Date(b.createdAt || b.activatedAt || 0) - new Date(a.createdAt || a.activatedAt || 0));
+                    try {
+                        localStorage.setItem(getChallengesCacheKey(), JSON.stringify(myChallenges));
+                    } catch (e) {}
 
                     const runningCh = myChallenges.find(c => c.status === 'in_progress');
                     const pendingCh = myChallenges.find(c => c.status === 'pending_approval');
@@ -8464,6 +8507,55 @@
             }
 
             const isClassic = challenge.challengeModel === 'classic_prop' || challenge.category === 'your_rules';
+
+            // Keep Overview Golden Rules Card synchronized with challenge category in ALL states (pending, active, passed, failed)
+            const overviewRulesCard = document.getElementById('dashOverviewRulesCard');
+            if (overviewRulesCard) {
+                if (isClassic) {
+                    overviewRulesCard.innerHTML = `
+                        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:0.85rem; flex-wrap:wrap; gap:8px;">
+                            <div style="display:flex; align-items:center; gap:8px;">
+                                <i class="fas fa-crown" style="color:var(--yellow); font-size:1.1rem;"></i>
+                                <h3 style="font-size:1.05rem; font-weight:800; color:#fff; margin:0;">Your Challenge ৩টি সোনালী নিয়ম</h3>
+                            </div>
+                            <span style="font-size:0.72rem; background:rgba(245,176,65,0.15); color:var(--yellow); padding:3px 10px; border-radius:20px; font-weight:700;">Classic Prop Rules</span>
+                        </div>
+                        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:10px; font-size:0.84rem; color:var(--text-secondary); line-height:1.45;">
+                            <div style="background:rgba(255,255,255,0.02); padding:10px 12px; border-radius:10px; border:1px solid rgba(255,255,255,0.05);">
+                                <strong style="color:var(--yellow);">১. নিজস্ব স্ট্রেটেজি ও ফ্রি স্টেক:</strong> কোনো মানি ম্যানেজমেন্ট শিট লাগবে না। ট্রেডার নিজের রিস্ক ও পছন্দের সাইজ অনুযায়ী ট্রেড নিতে পারবেন।
+                            </div>
+                            <div style="background:rgba(255,255,255,0.02); padding:10px 12px; border-radius:10px; border:1px solid rgba(255,255,255,0.05);">
+                                <strong style="color:var(--yellow);">২. ড্র-ডাউন ও দৈনিক লস রক্ষা:</strong> দৈনিক লস সীমা (-৩% থেকে -৫%) এবং সর্বোচ্চ অ্যাকাউন্ট ড্র-ডাউন সীমা (-৫% থেকে -১০%) অতিক্রম করা যাবে না।
+                            </div>
+                            <div style="background:rgba(255,255,255,0.02); padding:10px 12px; border-radius:10px; border:1px solid rgba(255,255,255,0.05);">
+                                <strong style="color:var(--yellow);">৩. টার্গেট, উইন রেট ও ট্রেডিং দিন:</strong> মিনিমাম ট্রেডিং দিন (১০-১৫ দিন) বজায় রেখে +৩০% প্রফিট টার্গেট এবং মিনিমাম উইন রেট অর্জন করতে হবে।
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    const reqSess = challenge.sessionsRequired || 15;
+                    overviewRulesCard.innerHTML = `
+                        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:0.85rem; flex-wrap:wrap; gap:8px;">
+                            <div style="display:flex; align-items:center; gap:8px;">
+                                <i class="fas fa-scroll" style="color:var(--yellow); font-size:1.1rem;"></i>
+                                <h3 style="font-size:1.05rem; font-weight:800; color:#fff; margin:0;">চ্যালেঞ্জের ৩টি নিয়ম</h3>
+                            </div>
+                            <span style="font-size:0.72rem; background:rgba(245,176,65,0.15); color:var(--yellow); padding:3px 10px; border-radius:20px; font-weight:700;">Easy Rules</span>
+                        </div>
+                        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:10px; font-size:0.84rem; color:var(--text-secondary); line-height:1.45;">
+                            <div style="background:rgba(255,255,255,0.02); padding:10px 12px; border-radius:10px; border:1px solid rgba(255,255,255,0.05);">
+                                <strong style="color:var(--yellow);">১.</strong> মানি ম্যানেজমেন্ট শিট অনুযায়ী সর্বোচ্চ ২৫% রিস্কে ${reqSess}টি সেশন সম্পন্ন করতে হবে।
+                            </div>
+                            <div style="background:rgba(255,255,255,0.02); padding:10px 12px; border-radius:10px; border:1px solid rgba(255,255,255,0.05);">
+                                <strong style="color:var(--yellow);">২.</strong> দিনে সর্বোচ্চ ৩টি সেশন এবং ৫-১৫ দিনের মধ্যে চ্যালেঞ্জ সম্পন্ন করতে হবে।
+                            </div>
+                            <div style="background:rgba(255,255,255,0.02); padding:10px 12px; border-radius:10px; border:1px solid rgba(255,255,255,0.05);">
+                                <strong style="color:var(--yellow);">৩.</strong> ন্যূনতম ৮৫%+ পেআউট মার্কেটে শিটের স্টেক সাইজ অনুযায়ী ট্রেড করতে হবে।
+                            </div>
+                        </div>
+                    `;
+                }
+            }
 
             // Passed state
             if (challenge.status === 'passed') {
@@ -13998,9 +14090,11 @@
                 }
             }
 
-            // 3. Tab restore on initial load (not on remote broadcast unless intended)
-            if (!isFromRemoteBroadcast && liveState.activeTab && typeof liveState.activeTab === 'string') {
-                if (!window.location.hash || window.location.hash === '#') {
+            // 3. Tab restore ONLY ONCE on initial load, and NEVER override a tab the user clicked or saved in this session!
+            if (!isFromRemoteBroadcast && !initialTabRestoredFromCloud && !userManuallySwitchedTab && liveState.activeTab && typeof liveState.activeTab === 'string') {
+                initialTabRestoredFromCloud = true;
+                const sessionSavedTab = (() => { try { return sessionStorage.getItem('bpf_dash_active_tab'); } catch (e) { return null; } })();
+                if (!sessionSavedTab && (!window.location.hash || window.location.hash === '#')) {
                     if (liveState.activeTab !== currentActiveTab) {
                         switchTab(liveState.activeTab, null, true);
                     }
@@ -18144,7 +18238,7 @@
             if (dd) dd.style.display = 'none';
 
             applyDictionaryTranslations(langCode);
-            triggerGoogleTranslate(langCode);
+            triggerGoogleTranslate(langCode, persist);
         }
 
         function applyDictionaryTranslations(langCode) {
@@ -18180,45 +18274,52 @@
             }
         }
 
-        function triggerGoogleTranslate(langCode) {
+        let googleTranslateCheckTimer = null;
+
+        function triggerGoogleTranslate(langCode, isExplicitUserChange = false) {
             setGoogleTranslateCookie(langCode);
+            if (googleTranslateCheckTimer) {
+                clearInterval(googleTranslateCheckTimer);
+                googleTranslateCheckTimer = null;
+            }
 
             if (langCode === 'bn') {
-                const hadTranslation = sessionStorage.getItem('dash_was_translated');
-                if (hadTranslation === 'true') {
-                    sessionStorage.removeItem('dash_was_translated');
+                sessionStorage.removeItem('dash_was_translated');
+                const combo = document.querySelector('.goog-te-combo');
+                if (combo && combo.value && combo.value !== 'bn') {
+                    combo.value = 'bn';
+                    combo.dispatchEvent(new Event('change'));
+                }
+                // Only reload if the user explicitly clicked to revert an actively Google-translated DOM
+                const isDomTranslated = document.documentElement.classList.contains('translated-ltr') ||
+                                        document.documentElement.classList.contains('translated-rtl');
+                if (isExplicitUserChange && isDomTranslated) {
                     window.location.reload();
                 }
                 return;
             }
 
-            sessionStorage.setItem('dash_was_translated', 'true');
             const targetLang = (langCode === 'default' || langCode === 'en') ? 'en' : langCode;
 
-            if (!googleTranslateInitialized && !window.google?.translate) {
-                initGoogleTranslateScript();
-                let checkCount = 0;
-                const checkInterval = setInterval(() => {
-                    checkCount++;
-                    const combo = document.querySelector('.goog-te-combo');
-                    if (combo) {
-                        clearInterval(checkInterval);
-                        combo.value = targetLang;
-                        combo.dispatchEvent(new Event('change'));
-                    } else if (checkCount > 15) {
-                        clearInterval(checkInterval);
-                        window.location.reload();
-                    }
-                }, 150);
-            } else {
+            // Apply via Google Translate combo without EVER forcing an automatic reload loop if script is slow/blocked
+            initGoogleTranslateScript();
+            let checkCount = 0;
+            googleTranslateCheckTimer = setInterval(() => {
+                checkCount++;
                 const combo = document.querySelector('.goog-te-combo');
                 if (combo) {
-                    combo.value = targetLang;
-                    combo.dispatchEvent(new Event('change'));
-                } else {
-                    window.location.reload();
+                    clearInterval(googleTranslateCheckTimer);
+                    googleTranslateCheckTimer = null;
+                    if (combo.value !== targetLang) {
+                        combo.value = targetLang;
+                        combo.dispatchEvent(new Event('change'));
+                    }
+                    sessionStorage.setItem('dash_was_translated', 'true');
+                } else if (checkCount >= 30) {
+                    clearInterval(googleTranslateCheckTimer);
+                    googleTranslateCheckTimer = null;
                 }
-            }
+            }, 200);
         }
 
         function googleTranslateElementInit() {
@@ -19099,15 +19200,30 @@
 
         // Init on load
         window.addEventListener('DOMContentLoaded', () => {
-            // Apply Theme & Language on load
+            // Apply Theme & Language on load (without triggering reload loops)
             const savedTheme = localStorage.getItem('dash_theme_template') || 'full-night';
             applyThemeTemplate(savedTheme, false);
 
-            const savedLang = localStorage.getItem('dash_selected_lang') || 'default';
-            changeLanguage(savedLang, false);
-            if (savedLang !== 'default') {
-                initGoogleTranslateScript();
+            const explicitSavedLang = localStorage.getItem('dash_selected_lang');
+            if (explicitSavedLang) {
+                changeLanguage(explicitSavedLang, false);
+            } else {
+                // Keep native Bengali clean until fetchUserProfile resolves user's preferredLanguage
+                applyDictionaryTranslations('bn');
+                const headerLabel = document.getElementById('headerCurrentLangLabel');
+                if (headerLabel && LANG_META['bn']) headerLabel.textContent = LANG_META['bn'].label;
             }
+
+            // Restore active tab from URL hash or current session immediately
+            const hashTab = (window.location.hash || '').replace(/^#(?:pane-)?/, '').trim();
+            const sessionTab = (() => { try { return sessionStorage.getItem('bpf_dash_active_tab'); } catch (e) { return null; } })();
+            const initialTab = hashTab || sessionTab;
+            if (initialTab && initialTab !== 'overview') {
+                switchTab(initialTab, null, true);
+            }
+
+            // Instantly hydrate challenges from local cache (0ms render before network completes)
+            hydrateChallengesFromCache();
 
             // Set today's date in form
             const subDateEl = document.getElementById('subDate');
