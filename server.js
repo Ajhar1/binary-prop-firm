@@ -8289,15 +8289,16 @@ function applyClassicChallengeEvaluation(challenge, evalResult, allChallenges) {
           fundedAmount: challenge.fundedAmount,
           broker: challenge.brokerName,
           totalPnL: netEffectiveProfit,
-          winRate: currentWinRateNum
+          winRate: parseFloat((Number(currentWinRateNum) || 0).toFixed(1))
         });
       } catch (e) {}
     } else {
-      if (challenge.tradingDaysCompleted !== tradingDaysCompleted || challenge.totalPnL !== netEffectiveProfit || challenge.winRate !== currentWinRateNum) {
+      const roundedWinRate = parseFloat((Number(currentWinRateNum) || 0).toFixed(1));
+      if (challenge.tradingDaysCompleted !== tradingDaysCompleted || challenge.totalPnL !== netEffectiveProfit || challenge.winRate !== roundedWinRate) {
         challenge.tradingDaysCompleted = tradingDaysCompleted;
         challenge.totalPnL = netEffectiveProfit;
-        challenge.winRate = currentWinRateNum;
-        challenge.actualWinRate = currentWinRateNum;
+        challenge.winRate = roundedWinRate;
+        challenge.actualWinRate = roundedWinRate;
         modified = true;
       }
     }

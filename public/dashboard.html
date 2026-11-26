@@ -8495,6 +8495,12 @@
             `;
         }
 
+        function formatWinRatePercent(val) {
+            const num = parseFloat(String(val ?? 0).replace('%', '').trim());
+            if (isNaN(num)) return '0%';
+            return `${Number(num.toFixed(1))}%`;
+        }
+
         // Render Active Challenge
         function renderActiveChallenge(challenge) {
             const container = document.getElementById('activeChallengeContainer');
@@ -8603,7 +8609,8 @@
                 const targetProgressPct = Math.min(100, Math.max(0, Math.round((currentProfit / targetAmt) * 100)));
                 const daysComp = (cm && cm.tradingDaysCompleted != null) ? cm.tradingDaysCompleted : (challenge.tradingDaysCompleted || 0);
                 const minDays = challenge.minTradingDays || (cm && cm.minTradingDays) || 10;
-                const winRate = (cm && cm.winRate != null) ? cm.winRate : (challenge.actualWinRate || 0);
+                const rawWinRate = (cm && cm.winRate != null) ? cm.winRate : (challenge.actualWinRate ?? challenge.winRate ?? 0);
+                const winRate = Number((parseFloat(String(rawWinRate).replace('%', '')) || 0).toFixed(1));
                 const minWin = challenge.minWinRate || (cm && cm.minWinRate) || 55;
 
                 // Async fetch classic metrics if not cached yet
@@ -8632,7 +8639,7 @@
                     statSubmissionsIcon.innerHTML = '<i class="fas fa-trophy"></i>';
                 }
                 const statSubmissions = document.getElementById('statSubmissions');
-                if (statSubmissions) statSubmissions.innerText = `${winRate}%`;
+                if (statSubmissions) statSubmissions.innerText = formatWinRatePercent(winRate);
 
                 document.getElementById('statProfitSplit').innerText = challenge.profitSplit || '85%';
 
@@ -9362,7 +9369,7 @@
                 }
                 const statSubmissions = document.getElementById('statSubmissions');
                 if (statSubmissions) {
-                    statSubmissions.innerText = `${currentDisplayedChallenge.actualWinRate || 0}%`;
+                    statSubmissions.innerText = formatWinRatePercent(currentDisplayedChallenge.actualWinRate ?? currentDisplayedChallenge.winRate ?? 0);
                 }
             } else {
                 if (currentDisplayedChallenge && allMySubmissions) {
