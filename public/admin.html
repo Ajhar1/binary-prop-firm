@@ -4639,11 +4639,11 @@
                         <button type="button" class="btn-outline" onclick="selectPromoPkgPreset('all')" style="padding:4px 9px; font-size:0.75rem; border-radius:6px;">
                             <i class="fas fa-check-double text-emerald"></i> All Packages
                         </button>
-                        <button type="button" class="btn-outline" onclick="selectPromoPkgPreset('tiers3to10')" style="padding:4px 9px; font-size:0.75rem; border-radius:6px;">
-                            <i class="fas fa-layer-group text-gold"></i> Tiers 3 - 10 (Gold+)
+                        <button type="button" class="btn-outline" onclick="selectPromoPkgPreset('easy_rules')" style="padding:4px 9px; font-size:0.75rem; border-radius:6px;">
+                            <i class="fas fa-table text-emerald"></i> Easy Rules Only
                         </button>
-                        <button type="button" class="btn-outline" onclick="selectPromoPkgPreset('tiers1to5')" style="padding:4px 9px; font-size:0.75rem; border-radius:6px;">
-                            <i class="fas fa-coins text-cyan"></i> Tiers 1 - 5 (Bronze-Diamond)
+                        <button type="button" class="btn-outline" onclick="selectPromoPkgPreset('your_rules')" style="padding:4px 9px; font-size:0.75rem; border-radius:6px;">
+                            <i class="fas fa-sliders-h text-gold"></i> Your Rules Only
                         </button>
                         <button type="button" class="btn-outline" onclick="selectPromoPkgPreset('clear')" style="padding:4px 8px; font-size:0.75rem; border-radius:6px; color:#e74c3c; border-color:rgba(231,76,60,0.3);">
                             <i class="fas fa-times"></i> Clear All
@@ -11114,14 +11114,20 @@
             const toSelect = document.getElementById('promoRangeToSelect');
             if (!grid) return;
 
-            // Sort packages by tierNumber
-            const sorted = [...(adminPackages || [])].sort((a, b) => (parseInt(a.tierNumber) || 0) - (parseInt(b.tierNumber) || 0));
+            // Sort packages cleanly: Easy Rules first by tierNumber, then Your Rules by tierNumber
+            const sorted = [...(adminPackages || [])].sort((a, b) => {
+                const catA = (a.category === 'your_rules' || a.challengeModel === 'classic_prop') ? 1 : 0;
+                const catB = (b.category === 'your_rules' || b.challengeModel === 'classic_prop') ? 1 : 0;
+                if (catA !== catB) return catA - catB;
+                return (parseInt(a.tierNumber) || 0) - (parseInt(b.tierNumber) || 0);
+            });
 
             // Populate range dropdowns if empty or outdated
             if (fromSelect && toSelect) {
-                const optionsHtml = sorted.map(pkg => 
-                    `<option value="${pkg.tierNumber || 1}">Tier ${pkg.tierNumber || 1}: ${escapeHtml(pkg.name)}</option>`
-                ).join('');
+                const optionsHtml = sorted.map(pkg => {
+                    const isYr = (pkg.category === 'your_rules' || pkg.challengeModel === 'classic_prop');
+                    return `<option value="${pkg.tierNumber || 1}">T${pkg.tierNumber || 1}: ${escapeHtml(pkg.name)} (${isYr ? 'Your Rules' : 'Easy'})</option>`;
+                }).join('');
                 fromSelect.innerHTML = optionsHtml;
                 toSelect.innerHTML = optionsHtml;
                 if (sorted.length >= 3) {
@@ -11140,18 +11146,23 @@
             // Render cards
             grid.innerHTML = sorted.map(pkg => {
                 const isChecked = isAll || selectedIds.includes(pkg.id);
-                const pColor = pkg.color || '#bb86fc';
+                const isYr = (pkg.category === 'your_rules' || pkg.challengeModel === 'classic_prop');
+                const pColor = pkg.color || (isYr ? '#f59e0b' : '#bb86fc');
+                const catShort = isYr ? 'Your Rules' : 'Easy Rules';
                 return `
                     <label class="promo-pkg-card ${isChecked ? 'selected' : ''}" id="promoCard_${pkg.id}" onclick="handlePromoCardClick(event, '${pkg.id}')">
-                        <input type="checkbox" class="promo-pkg-checkbox" value="${pkg.id}" data-tier="${pkg.tierNumber || 1}" ${isChecked ? 'checked' : ''} onchange="updatePromoSelectedPkgSummary()">
+                        <input type="checkbox" class="promo-pkg-checkbox" value="${pkg.id}" data-tier="${pkg.tierNumber || 1}" data-category="${isYr ? 'your_rules' : 'easy_rules'}" ${isChecked ? 'checked' : ''} onchange="updatePromoSelectedPkgSummary()">
                         <div style="display:flex; flex-direction:column; gap:2px; flex:1; min-width:0;">
-                            <div style="display:flex; align-items:center; gap:6px;">
-                                <span class="badge" style="background:${pColor}22; color:${pColor}; border:1px solid ${pColor}55; font-size:0.68rem; padding:1px 5px; border-radius:4px; font-weight:800;">
+                            <div style="display:flex; align-items:center; gap:5px;">
+                                <span class="badge" style="background:${pColor}22; color:${pColor}; border:1px solid ${pColor}55; font-size:0.66rem; padding:1px 5px; border-radius:4px; font-weight:800;">
                                     T${pkg.tierNumber || 1}
                                 </span>
-                                <strong style="font-size:0.83rem; color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                                <strong style="font-size:0.82rem; color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
                                     ${escapeHtml(pkg.name)}
                                 </strong>
+                                <span style="margin-left:auto; font-size:0.62rem; font-weight:700; padding:1px 5px; border-radius:4px; background:${isYr ? 'rgba(245,158,11,0.15)' : 'rgba(16,185,129,0.15)'}; color:${isYr ? '#fbbf24' : '#34d399'};">
+                                    ${catShort}
+                                </span>
                             </div>
                             <div style="font-size:0.73rem; color:var(--text-secondary); display:flex; justify-content:space-between;">
                                 <span>$${(pkg.fundedAmount || 0).toLocaleString()} Capital</span>
@@ -11223,6 +11234,10 @@
                 checkboxes.forEach(cb => cb.checked = true);
             } else if (preset === 'clear') {
                 checkboxes.forEach(cb => cb.checked = false);
+            } else if (preset === 'easy_rules') {
+                checkboxes.forEach(cb => { cb.checked = (cb.dataset.category === 'easy_rules'); });
+            } else if (preset === 'your_rules') {
+                checkboxes.forEach(cb => { cb.checked = (cb.dataset.category === 'your_rules'); });
             } else if (preset === 'tiers3to10') {
                 checkboxes.forEach(cb => {
                     const tier = parseInt(cb.dataset.tier) || 0;
@@ -11384,11 +11399,12 @@
                     : (p.packageId && p.packageId !== 'all' ? [p.packageId] : ['all']);
 
                 if (pkgIds.includes('all') || pkgIds.length === 0) {
-                    pkgLabel = '<span class="badge" style="background:rgba(187,134,252,0.15); color:#bb86fc; border:1px solid rgba(187,134,252,0.3); font-weight:700;"><i class="fas fa-layer-group"></i> All Packages (10)</span>';
+                    pkgLabel = `<span class="badge" style="background:rgba(187,134,252,0.15); color:#bb86fc; border:1px solid rgba(187,134,252,0.3); font-weight:700;"><i class="fas fa-layer-group"></i> All Packages (${adminPackages.length || 'All'})</span>`;
                 } else if (pkgIds.length === 1) {
                     const foundPkg = adminPackages.find(pk => pk.id === pkgIds[0]);
+                    const isYrPkg = foundPkg && (foundPkg.category === 'your_rules' || foundPkg.challengeModel === 'classic_prop');
                     pkgLabel = foundPkg 
-                        ? `<span style="color:#fff; font-weight:700; background:rgba(255,255,255,0.06); padding:2px 8px; border-radius:6px; border:1px solid rgba(255,255,255,0.12);">T${foundPkg.tierNumber || 1}: ${escapeHtml(foundPkg.name)} ($${(foundPkg.fundedAmount || 0).toLocaleString()})</span>` 
+                        ? `<span style="color:#fff; font-weight:700; background:rgba(255,255,255,0.06); padding:2px 8px; border-radius:6px; border:1px solid rgba(255,255,255,0.12);">T${foundPkg.tierNumber || 1}: ${escapeHtml(foundPkg.name)} ($${(foundPkg.fundedAmount || 0).toLocaleString()}) <small style="color:${isYrPkg ? '#fbbf24' : '#34d399'};">• ${isYrPkg ? 'Your Rules' : 'Easy'}</small></span>` 
                         : escapeHtml(pkgIds[0]);
                 } else {
                     const matchedPkgs = adminPackages.filter(pk => pkgIds.includes(pk.id)).sort((a,b) => (a.tierNumber||0) - (b.tierNumber||0));

@@ -4506,10 +4506,11 @@
                 <h2 class="checkout-title" id="checkoutStep2Title">Buy Mini Challenge</h2>
                 <p class="checkout-subtitle" id="checkoutStep2Subtitle">$3.00 USD • $1,500.00 funded balance</p>
 
-                <!-- Coupon Box (Image 2 top) -->
+                <!-- Coupon Box (Step 2) -->
                 <div class="checkout-coupon-box">
-                    <input type="text" id="buyPromoCodeInput" placeholder="Discount coupon (optional)" />
-                    <button type="button" id="buyApplyPromoBtn" onclick="applyPromoCode()" class="btn-primary" style="padding:6px 16px; border-radius:8px; font-size:0.82rem; font-weight:700;">
+                    <i class="fas fa-tag" style="color:var(--yellow); font-size:0.85rem;"></i>
+                    <input type="text" id="buyPromoCodeInput" placeholder="Promo code (optional)" onkeydown="if(event.key==='Enter'){event.preventDefault();applyPromoCode('step2');}" style="text-transform:uppercase; font-weight:700;" />
+                    <button type="button" id="buyApplyPromoBtn" onclick="applyPromoCode('step2')" class="btn-primary" style="padding:6px 16px; border-radius:8px; font-size:0.82rem; font-weight:700;">
                         Apply
                     </button>
                     <button type="button" id="buyRemovePromoBtn" onclick="removePromoCode()" class="btn-outline" style="display:none; padding:6px 12px; border-radius:8px; font-size:0.82rem; color:#ef4444; border-color:#ef4444; font-weight:700;">
@@ -4665,7 +4666,7 @@
             <!-- ================= STEP 3: PAYMENT DETAILS & SUBMISSION ================= -->
             <div id="checkoutStepDetails" style="display:none;">
                 
-                <!-- PANE A: CRYPTO PAYMENT (Image 3) -->
+                <!-- PANE A: CRYPTO PAYMENT -->
                 <div id="checkoutCryptoPane" style="display:none;">
                     <div class="checkout-header-bar">
                         <button type="button" class="checkout-back-link" onclick="goToCheckoutStep(2)">
@@ -4678,6 +4679,19 @@
 
                     <h2 class="checkout-title" id="checkoutCryptoPkgTitle" style="text-align:center;">Starter Challenge</h2>
                     <div class="crypto-big-price" id="checkoutCryptoBigPrice">$39.00 USD</div>
+
+                    <!-- Promo Code Box (Crypto Step 3) -->
+                    <div class="checkout-coupon-box" style="margin-bottom:12px;">
+                        <i class="fas fa-tag" style="color:var(--yellow); font-size:0.85rem;"></i>
+                        <input type="text" id="cryptoPromoCodeInput" placeholder="Promo code (optional)" onkeydown="if(event.key==='Enter'){event.preventDefault();applyPromoCode('crypto');}" style="text-transform:uppercase; font-weight:700;" />
+                        <button type="button" id="cryptoApplyPromoBtn" onclick="applyPromoCode('crypto')" class="btn-primary" style="padding:6px 14px; border-radius:8px; font-size:0.8rem; font-weight:700;">
+                            Apply
+                        </button>
+                        <button type="button" id="cryptoRemovePromoBtn" onclick="removePromoCode()" class="btn-outline" style="display:none; padding:6px 12px; border-radius:8px; font-size:0.8rem; color:#ef4444; border-color:#ef4444; font-weight:700;">
+                            Remove
+                        </button>
+                    </div>
+                    <div id="cryptoPromoMessage" style="display:none; margin:-6px 0 10px 4px; font-size:0.78rem; font-weight:600;"></div>
 
                     <!-- Send Exactly Card -->
                     <div class="crypto-info-card">
@@ -4711,100 +4725,90 @@
                         </div>
                     </div>
 
-                    <!-- Awaiting Payment Status -->
-                    <div class="crypto-status-pill">
-                        <div class="crypto-pulse-dot"></div>
-                        <span>Awaiting payment</span>
-                    </div>
-
                     <!-- Warning Alert Box -->
                     <div class="crypto-warning-alert" id="cryptoWarningBox">
-                        ⚠️ Send only USDT via TRC-20 network to this address. Any other token will be lost.
+                        ⚠️ Send only USDT via TRC-20 network to this address.
                     </div>
 
                     <!-- TrxID Input -->
-                    <div class="form-group" style="margin-bottom:1.2rem;">
-                        <label style="font-size:0.85rem; font-weight:700; color:#cbd5e1; margin-bottom:6px; display:block;">
+                    <div class="form-group" style="margin-bottom:1.1rem;">
+                        <label style="font-size:0.84rem; font-weight:700; color:#cbd5e1; margin-bottom:6px; display:block;">
                             Transaction ID / Hash (TrxID) <span style="color:#ef4444;">*</span>
                         </label>
-                        <input type="text" class="form-control" id="cryptoPaymentTxId" placeholder="e.g. 9J4K8L... or transaction hash" style="background:#131b2e; border:1px solid rgba(255,255,255,0.12); color:#fff; border-radius:10px; padding:12px 14px; font-weight:700;" />
+                        <input type="text" class="form-control" id="cryptoPaymentTxId" placeholder="Enter TrxID / Hash" style="background:#131b2e; border:1px solid rgba(255,255,255,0.12); color:#fff; border-radius:10px; padding:12px 14px; font-weight:700;" />
                     </div>
 
                     <!-- Action Button -->
                     <button type="button" class="btn-crypto-pay" id="cryptoSubmitBtn" onclick="submitFinalOrder('crypto')">
-                        <i class="fas fa-check-circle"></i> I've Paid — Check Status
+                        <i class="fas fa-check-circle"></i> Submit Payment →
                     </button>
                 </div>
 
-                <!-- PANE B: LOCAL PAYMENT (bKash / Nagad - Image 4) -->
+                <!-- PANE B: LOCAL PAYMENT (bKash / Nagad — Clean & Simple) -->
                 <div id="checkoutLocalPane" style="display:none;">
-                    <div class="checkout-header-bar">
+                    <div class="checkout-header-bar" style="margin-bottom:8px;">
                         <button type="button" class="checkout-back-link" onclick="goToCheckoutStep(2)">
                             <i class="fas fa-arrow-left"></i> Change Method
                         </button>
-                        <span class="checkout-step-pill" style="background:rgba(209,32,83,0.15); color:#ff6b8b; border-color:rgba(209,32,83,0.3);">
-                            <i class="fas fa-bolt"></i> Instant Local
-                        </span>
                     </div>
 
-                    <h2 class="checkout-title" id="checkoutLocalPkgTitle">Starter Challenge</h2>
-                    <p class="checkout-subtitle" id="checkoutLocalSubtitle">
-                        $39.00 USD • $5,000.00 funded balance • <span style="color:var(--yellow); font-weight:700;">৳4,943 via bKash</span>
+                    <h2 class="checkout-title" id="checkoutLocalPkgTitle" style="margin-bottom:4px;">Starter Challenge</h2>
+                    <p class="checkout-subtitle" id="checkoutLocalSubtitle" style="margin-bottom:12px;">
+                        $39.00 USD • <span style="color:var(--yellow); font-weight:800;">৳4,992 via bKash</span>
                     </p>
 
-                    <!-- Choose Method Section Header -->
-                    <div style="font-size:0.75rem; font-weight:800; color:#8e9bb0; letter-spacing:0.8px; margin-bottom:8px; text-transform:uppercase;" id="localMethodSectionHeader">
-                        CHOOSE BKASH METHOD
+                    <!-- Custom Admin Package Pricing Note (shown ONLY when Admin explicitly sets pkg.pricingNote) -->
+                    <div id="localRateReasonBox" style="display:none; font-size:0.78rem; color:#fbbf24; margin:-6px 0 12px 0; align-items:center; gap:6px;">
+                        <i class="fas fa-info-circle" style="font-size:0.82rem; flex-shrink:0;"></i>
+                        <span id="localRateReasonText"></span>
                     </div>
 
-                    <!-- Method Radio Card -->
-                    <div class="local-method-card">
-                        <div class="local-radio-circle"></div>
+                    <!-- Promo Code Apply Box (Step 3 Local) -->
+                    <div class="checkout-coupon-box" style="margin-bottom:12px;">
+                        <i class="fas fa-tag" style="color:var(--yellow); font-size:0.85rem;"></i>
+                        <input type="text" id="localPromoCodeInput" placeholder="Promo code (optional)" onkeydown="if(event.key==='Enter'){event.preventDefault();applyPromoCode('local');}" style="text-transform:uppercase; font-weight:700;" />
+                        <button type="button" id="localApplyPromoBtn" onclick="applyPromoCode('local')" class="btn-primary" style="padding:6px 16px; border-radius:8px; font-size:0.82rem; font-weight:700;">
+                            Apply
+                        </button>
+                        <button type="button" id="localRemovePromoBtn" onclick="removePromoCode()" class="btn-outline" style="display:none; padding:6px 12px; border-radius:8px; font-size:0.82rem; color:#ef4444; border-color:#ef4444; font-weight:700;">
+                            Remove
+                        </button>
+                    </div>
+                    <div id="localPromoMessage" style="display:none; margin:-6px 0 12px 4px; font-size:0.79rem; font-weight:600;"></div>
+
+                    <!-- Send Money Number Card -->
+                    <div class="local-method-card" style="margin-bottom:14px;">
                         <div class="checkout-method-icon" id="localMethodLogoIcon" style="background:#d12053; color:#fff; font-weight:900; font-size:16px;">
                             b
                         </div>
                         <div style="flex:1;">
-                            <div style="font-size:0.92rem; font-weight:800; color:#fff;" id="localMethodCardTitle">bKash (Send Money - Personal)</div>
-                            <div style="font-size:0.95rem; font-weight:700; color:var(--yellow); font-family:monospace; margin-top:2px;" id="localAccountNumberVal">01686313198</div>
+                            <div style="font-size:0.86rem; font-weight:700; color:#cbd5e1;" id="localMethodCardTitle">bKash Send Money (Personal)</div>
+                            <div style="font-size:1.04rem; font-weight:800; color:var(--yellow); font-family:monospace; margin-top:2px; letter-spacing:0.5px;" id="localAccountNumberVal">01686313198</div>
                         </div>
                         <button type="button" class="crypto-copy-btn" onclick="copyCheckoutText(document.getElementById('localAccountNumberVal').innerText, 'Number copied!')">
                             <i class="fas fa-copy"></i> Copy
                         </button>
                     </div>
 
-                    <!-- Rate Difference / Reason Banner (Image 3 Note) -->
-                    <div id="localRateReasonBox" style="display:none; background:rgba(245,176,65,0.08); border:1px solid rgba(245,176,65,0.25); border-radius:10px; padding:10px 12px; margin-bottom:12px; font-size:0.82rem; color:#cbd5e1; align-items:flex-start; gap:8px; line-height:1.4;">
-                        <i class="fas fa-info-circle" style="color:var(--yellow); font-size:0.95rem; margin-top:2px; flex-shrink:0;"></i>
-                        <div>
-                            <span style="color:var(--yellow); font-weight:700;">💡 Price Adjustment Note:</span>
-                            <span id="localRateReasonText" style="color:#e2e8f0; margin-left:4px;"></span>
-                        </div>
-                    </div>
-
                     <!-- Sender Phone Input -->
-                    <div class="form-group" style="margin-bottom:1rem;">
-                        <label style="font-size:0.85rem; font-weight:700; color:#cbd5e1; margin-bottom:6px; display:block;" id="localSenderLabel">
-                            YOUR BKASH NUMBER (Sender Phone Number) <span style="color:#ef4444;">*</span>
+                    <div class="form-group" style="margin-bottom:0.95rem;">
+                        <label style="font-size:0.83rem; font-weight:700; color:#cbd5e1; margin-bottom:6px; display:block;" id="localSenderLabel">
+                            Your bKash Number <span style="color:#ef4444;">*</span>
                         </label>
-                        <input type="text" class="form-control" id="localSenderNumber" placeholder="01XXXXXXXXX" style="background:#131b2e; border:1px solid rgba(255,255,255,0.12); color:#fff; border-radius:10px; padding:12px 14px; font-weight:700;" />
+                        <input type="text" class="form-control" id="localSenderNumber" placeholder="01XXXXXXXXX" style="background:#131b2e; border:1px solid rgba(255,255,255,0.12); color:#fff; border-radius:10px; padding:11px 14px; font-weight:700;" />
                     </div>
 
                     <!-- TrxID Input -->
-                    <div class="form-group" style="margin-bottom:1.2rem;">
-                        <label style="font-size:0.85rem; font-weight:700; color:#cbd5e1; margin-bottom:6px; display:block;">
-                            TRANSACTION ID (TRXID) <span style="color:#ef4444;">*</span>
+                    <div class="form-group" style="margin-bottom:1.15rem;">
+                        <label style="font-size:0.83rem; font-weight:700; color:#cbd5e1; margin-bottom:6px; display:block;">
+                            Transaction ID (TrxID) <span style="color:#ef4444;">*</span>
                         </label>
-                        <input type="text" class="form-control" id="localPaymentTxId" placeholder="Enter TrxID after sending (e.g. 9J4K8L...)" style="background:#131b2e; border:1px solid rgba(255,255,255,0.12); color:#fff; border-radius:10px; padding:12px 14px; font-weight:700;" />
-                    </div>
-
-                    <div style="background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08); border-radius:10px; padding:10px 12px; font-size:0.8rem; color:#94a3b8; margin-bottom:14px; line-height:1.4;">
-                        <i class="fas fa-shield-alt" style="color:var(--yellow); margin-right:4px;"></i>
-                        Complete 'Send Money' to the number displayed above from your bKash/Nagad app, then enter the Transaction ID (TrxID) and click below.
+                        <input type="text" class="form-control" id="localPaymentTxId" placeholder="Enter TrxID" style="background:#131b2e; border:1px solid rgba(255,255,255,0.12); color:#fff; border-radius:10px; padding:11px 14px; font-weight:700;" />
                     </div>
 
                     <!-- Local Action Button -->
                     <button type="button" id="localSubmitBtn" class="btn-bkash-pay" onclick="submitFinalOrder('local')">
-                        Pay ৳4,943 via bKash →
+                        Pay ৳4,992 via bKash →
                     </button>
                 </div>
 
@@ -5154,15 +5158,15 @@
             if (sub2) {
                 if (appliedPromoData) {
                     sub2.innerHTML = `
-                        <span style="text-decoration:line-through; color:#ef4444; font-size:0.85rem;">$${pkg.fee}.00</span>
-                        <strong style="color:var(--neon-green); font-size:1.05rem; margin-left:4px;">$${fee}.00 USD</strong> • 
-                        $${pkg.fundedAmount.toLocaleString()}.00 funded balance
+                        <span style="text-decoration:line-through; color:#ef4444; font-size:0.85rem;">$${formatHomeUsd(pkg.fee)}</span>
+                        <strong style="color:var(--neon-green); font-size:1.05rem; margin-left:4px;">$${formatHomeUsd(fee)} USD</strong> • 
+                        $${pkg.fundedAmount.toLocaleString()} Funded
                         <span style="background:rgba(46,204,113,0.18); color:#2ecc71; border:1px solid #2ecc71; padding:2px 6px; border-radius:4px; font-size:0.72rem; font-weight:700; margin-left:4px;">
                             🏷️ ${appliedPromoData.code} (${appliedPromoData.discountType === 'percentage' ? appliedPromoData.discountValue + '% OFF' : '$' + appliedPromoData.discountValue + ' OFF'})
                         </span>
                     `;
                 } else {
-                    sub2.innerText = `$${fee}.00 USD • $${pkg.fundedAmount.toLocaleString()}.00 funded balance`;
+                    sub2.innerText = `$${formatHomeUsd(fee)} USD • $${pkg.fundedAmount.toLocaleString()} Funded`;
                 }
             }
 
@@ -5175,9 +5179,9 @@
             }
 
             const bkSub = document.getElementById('methodSub_bkash');
-            if (bkSub) bkSub.innerText = `Min. $${fee}.00 • ৳${estBdt.toLocaleString()}`;
+            if (bkSub) bkSub.innerText = `$${formatHomeUsd(fee)} • ৳${estBdt.toLocaleString()}`;
             const ngSub = document.getElementById('methodSub_nagad');
-            if (ngSub) ngSub.innerText = `Min. $${fee}.00 • ৳${estBdt.toLocaleString()}`;
+            if (ngSub) ngSub.innerText = `$${formatHomeUsd(fee)} • ৳${estBdt.toLocaleString()}`;
         }
 
         function selectCheckoutPaymentMethod(methodName) {
@@ -5204,19 +5208,24 @@
             const pmUsdt = (globalPaymentMethods || []).find(m => m.name.toLowerCase().includes('usdt'));
             const pmBinance = (globalPaymentMethods || []).find(m => m.name.toLowerCase().includes('binance'));
 
-            const rate = (isLocal && pmBkash) ? (Number(pmBkash.exchangeRate) || 127) : 127;
+            const isNagad = checkoutState.paymentMethod === 'Nagad';
+            const activeLocalPm = isNagad ? (pmNagad || pmBkash) : pmBkash;
+            const rate = (isLocal && activeLocalPm) ? (Number(activeLocalPm.exchangeRate) || 127) : 127;
+            let baseLocalBdt = 0;
             let localBdt = 0;
             if (pkg.bdtPrice && !isNaN(Number(pkg.bdtPrice)) && Number(pkg.bdtPrice) > 0) {
+                baseLocalBdt = Math.round(Number(pkg.bdtPrice));
                 const discountRatio = pkg.fee > 0 ? (fee / pkg.fee) : 1;
-                localBdt = Math.round(Number(pkg.bdtPrice) * discountRatio);
+                localBdt = Math.round(baseLocalBdt * discountRatio);
             } else {
+                baseLocalBdt = Math.round(pkg.fee * rate);
                 localBdt = Math.round(fee * rate);
             }
             checkoutState.localAmount = localBdt;
             checkoutState.rate = rate;
 
             if (!isLocal) {
-                // CRYPTO PANE (Image 3)
+                // CRYPTO PANE
                 if (cryptoPane) cryptoPane.style.display = 'block';
                 if (localPane) localPane.style.display = 'none';
 
@@ -5226,7 +5235,13 @@
                 if (titleEl) titleEl.innerText = `${pkg.name} ($${pkg.fundedAmount.toLocaleString()}) Challenge`;
 
                 const bigPrice = document.getElementById('checkoutCryptoBigPrice');
-                if (bigPrice) bigPrice.innerText = `$${fee}.00 USD`;
+                if (bigPrice) {
+                    if (appliedPromoData) {
+                        bigPrice.innerHTML = `<span style="text-decoration:line-through; color:#94a3b8; font-size:0.95rem; margin-right:6px;">$${formatHomeUsd(pkg.fee)}</span><span style="color:#2ecc71;">$${formatHomeUsd(fee)} USD</span>`;
+                    } else {
+                        bigPrice.innerText = `$${formatHomeUsd(fee)} USD`;
+                    }
+                }
 
                 const exactAmount = document.getElementById('cryptoExactAmount');
                 const addrVal = document.getElementById('cryptoAddressVal');
@@ -5238,13 +5253,13 @@
                 let displayAddress = (pmUsdt && pmUsdt.accountNumber) ? pmUsdt.accountNumber : 'TAzvTA1gc2yX9vTm28FUqUNQ6e1N1UGRjx';
                 let currencySymbolStr = 'USDT';
                 let networkStr = 'USDT • TRC-20';
-                let warningStr = '⚠️ Send only USDT via TRC-20 network to this address. Any other token will be lost.';
+                let warningStr = '⚠️ Send only USDT via TRC-20 network to this address.';
 
                 if (checkoutState.paymentMethod === 'Binance Pay') {
                     displayAddress = (pmBinance && pmBinance.accountNumber) ? pmBinance.accountNumber : '838241680 (Binance Pay ID)';
                     currencySymbolStr = 'USDT / USD';
                     networkStr = 'Binance Pay • 0% Fee';
-                    warningStr = '⚠️ Send payment to Binance Pay ID above. Enter your Binance Pay Order ID / TrxID below.';
+                    warningStr = '⚠️ Send payment to Binance Pay ID above and enter Order ID / TrxID below.';
                     if (addrLabel) addrLabel.innerText = 'TO THIS BINANCE PAY ID';
                 } else if (checkoutState.paymentMethod === 'USDT (BEP-20)') {
                     displayAddress = 'TAzvTA1gc2yX9vTm28FUqUNQ6e1N1UGRjx';
@@ -5259,11 +5274,11 @@
                 } else {
                     displayAddress = 'TAzvTA1gc2yX9vTm28FUqUNQ6e1N1UGRjx';
                     networkStr = `${checkoutState.paymentMethod} Network`;
-                    warningStr = `⚠️ Send payment via ${checkoutState.paymentMethod}. Enter your Transaction ID / Hash below.`;
+                    warningStr = `⚠️ Send payment via ${checkoutState.paymentMethod} and enter TrxID below.`;
                     if (addrLabel) addrLabel.innerText = 'TO THIS ADDRESS';
                 }
 
-                if (exactAmount) exactAmount.innerText = `${fee}.00 ${currencySymbolStr}`;
+                if (exactAmount) exactAmount.innerText = `${formatHomeUsd(fee)} ${currencySymbolStr}`;
                 if (addrVal) addrVal.innerText = displayAddress;
                 if (netTag) netTag.innerText = networkStr;
                 if (warnBox) warnBox.innerText = warningStr;
@@ -5272,7 +5287,7 @@
                 if (qrImg) qrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${qrData}`;
 
             } else {
-                // LOCAL PANE (bKash / Nagad - Image 4)
+                // LOCAL PANE (bKash / Nagad — Clean & Simple)
                 if (cryptoPane) cryptoPane.style.display = 'none';
                 if (localPane) localPane.style.display = 'block';
 
@@ -5281,7 +5296,6 @@
                     cryptoCountdownTimer = null;
                 }
 
-                const isNagad = checkoutState.paymentMethod === 'Nagad';
                 const activePM = isNagad ? pmNagad : pmBkash;
                 const officialNumber = (activePM && activePM.accountNumber) ? activePM.accountNumber : '01686313198';
 
@@ -5290,11 +5304,20 @@
 
                 const subEl = document.getElementById('checkoutLocalSubtitle');
                 if (subEl) {
-                    subEl.innerHTML = `$${fee}.00 USD • $${pkg.fundedAmount.toLocaleString()}.00 funded balance • <span style="color:var(--yellow); font-weight:700;">৳${localBdt.toLocaleString()} via ${checkoutState.paymentMethod}</span>`;
+                    if (appliedPromoData) {
+                        const discBadge = appliedPromoData.discountType === 'percentage'
+                            ? `-${appliedPromoData.discountValue}% OFF`
+                            : `-$${appliedPromoData.discountValue} OFF`;
+                        subEl.innerHTML = `
+                            <span style="text-decoration:line-through; color:#94a3b8;">৳${baseLocalBdt.toLocaleString()}</span>
+                            <strong style="color:#2ecc71; font-size:1.05rem; margin-left:4px;">৳${localBdt.toLocaleString()}</strong>
+                            <span style="color:#94a3b8;">($${formatHomeUsd(fee)})</span>
+                            <span style="background:rgba(46,204,113,0.16); color:#2ecc71; border:1px solid rgba(46,204,113,0.35); padding:1px 7px; border-radius:6px; font-size:0.73rem; font-weight:700; margin-left:4px;">${discBadge}</span>
+                        `;
+                    } else {
+                        subEl.innerHTML = `$${formatHomeUsd(fee)} USD • <span style="color:var(--yellow); font-weight:800;">Payable: ৳${localBdt.toLocaleString()} via ${checkoutState.paymentMethod}</span>`;
+                    }
                 }
-
-                const secHead = document.getElementById('localMethodSectionHeader');
-                if (secHead) secHead.innerText = isNagad ? 'CHOOSE NAGAD METHOD' : 'CHOOSE BKASH METHOD';
 
                 const logoIcon = document.getElementById('localMethodLogoIcon');
                 if (logoIcon) {
@@ -5303,19 +5326,19 @@
                 }
 
                 const cardTitle = document.getElementById('localMethodCardTitle');
-                if (cardTitle) cardTitle.innerText = isNagad ? 'Nagad (Send Money - Personal)' : 'bKash (Send Money - Personal)';
+                if (cardTitle) cardTitle.innerText = isNagad ? 'Nagad Send Money (Personal)' : 'bKash Send Money (Personal)';
 
                 const numVal = document.getElementById('localAccountNumberVal');
                 if (numVal) numVal.innerText = officialNumber;
 
-                // Rate Difference / Pricing Reason Note (Image 3)
-                const rateReason = (pkg.pricingNote || (activePM && activePM.rateReason) || '').trim();
+                // Show ONLY custom package pricingNote if explicitly set by Admin
+                const customPkgNote = (pkg.pricingNote || '').trim();
                 const reasonBox = document.getElementById('localRateReasonBox');
                 const reasonText = document.getElementById('localRateReasonText');
                 if (reasonBox && reasonText) {
-                    if (rateReason) {
+                    if (customPkgNote) {
                         reasonBox.style.display = 'flex';
-                        reasonText.innerText = rateReason;
+                        reasonText.innerText = customPkgNote;
                     } else {
                         reasonBox.style.display = 'none';
                     }
@@ -5324,8 +5347,8 @@
                 const senderLabel = document.getElementById('localSenderLabel');
                 if (senderLabel) {
                     senderLabel.innerHTML = isNagad 
-                        ? 'YOUR NAGAD NUMBER (Sender Phone Number) <span style="color:#ef4444;">*</span>' 
-                        : 'YOUR BKASH NUMBER (Sender Phone Number) <span style="color:#ef4444;">*</span>';
+                        ? 'Your Nagad Number <span style="color:#ef4444;">*</span>' 
+                        : 'Your bKash Number <span style="color:#ef4444;">*</span>';
                 }
 
                 const submitBtn = document.getElementById('localSubmitBtn');
@@ -5515,7 +5538,7 @@
             const t1 = document.getElementById('checkoutStep1Title');
             if (t1) t1.innerText = `Buy ${pkg.name} Challenge`;
             const s1 = document.getElementById('checkoutStep1Subtitle');
-            if (s1) s1.innerText = `$${pkg.fee}.00 USD • $${pkg.fundedAmount.toLocaleString()}.00 funded balance`;
+            if (s1) s1.innerText = `$${formatHomeUsd(pkg.fee)} USD • $${pkg.fundedAmount.toLocaleString()} Funded`;
 
             selectCheckoutBroker('quotex');
             removePromoCode(false);
@@ -6115,22 +6138,85 @@
         // ==========================================
         let appliedPromoData = null;
 
-        async function applyPromoCode() {
-            const input = document.getElementById('buyPromoCodeInput');
-            const msgEl = document.getElementById('buyPromoMessage');
-            const applyBtn = document.getElementById('buyApplyPromoBtn');
-            const removeBtn = document.getElementById('buyRemovePromoBtn');
-            const successTag = document.getElementById('buyPromoSuccessTag');
-            const packageId = document.getElementById('selectedPackageId')?.value;
+        function formatHomeUsd(val) {
+            const n = Number(val || 0);
+            return isNaN(n) ? '0.00' : n.toFixed(2);
+        }
 
-            if (!input || !input.value.trim()) {
+        function syncHomePromoUi(statusHtml = '', statusColor = '#2ecc71') {
+            const groups = [
+                { inp: 'buyPromoCodeInput', app: 'buyApplyPromoBtn', rem: 'buyRemovePromoBtn', msg: 'buyPromoMessage' },
+                { inp: 'localPromoCodeInput', app: 'localApplyPromoBtn', rem: 'localRemovePromoBtn', msg: 'localPromoMessage' },
+                { inp: 'cryptoPromoCodeInput', app: 'cryptoApplyPromoBtn', rem: 'cryptoRemovePromoBtn', msg: 'cryptoPromoMessage' }
+            ];
+            const successTag = document.getElementById('buyPromoSuccessTag');
+            if (successTag) successTag.style.display = appliedPromoData ? 'inline-block' : 'none';
+
+            groups.forEach(g => {
+                const input = document.getElementById(g.inp);
+                const applyBtn = document.getElementById(g.app);
+                const removeBtn = document.getElementById(g.rem);
+                const msgEl = document.getElementById(g.msg);
+
+                if (appliedPromoData) {
+                    if (input) {
+                        input.value = appliedPromoData.code;
+                        input.readOnly = true;
+                    }
+                    if (applyBtn) applyBtn.style.display = 'none';
+                    if (removeBtn) removeBtn.style.display = 'inline-block';
+                } else {
+                    if (input) {
+                        if (input.readOnly) input.value = '';
+                        input.readOnly = false;
+                    }
+                    if (applyBtn) applyBtn.style.display = 'inline-block';
+                    if (removeBtn) removeBtn.style.display = 'none';
+                }
+
+                if (msgEl) {
+                    if (statusHtml) {
+                        msgEl.style.display = 'block';
+                        msgEl.style.color = statusColor;
+                        msgEl.innerHTML = statusHtml;
+                    } else {
+                        msgEl.style.display = 'none';
+                        msgEl.innerHTML = '';
+                    }
+                }
+            });
+        }
+
+        async function applyPromoCode(source = 'step2') {
+            const inputMap = {
+                step2: document.getElementById('buyPromoCodeInput'),
+                local: document.getElementById('localPromoCodeInput'),
+                crypto: document.getElementById('cryptoPromoCodeInput')
+            };
+            const btnMap = {
+                step2: document.getElementById('buyApplyPromoBtn'),
+                local: document.getElementById('localApplyPromoBtn'),
+                crypto: document.getElementById('cryptoApplyPromoBtn')
+            };
+            const activeInput = inputMap[source] || inputMap.local || inputMap.step2;
+            const fallbackVal = (activeInput && activeInput.value.trim()) ||
+                (inputMap.local && inputMap.local.value.trim()) ||
+                (inputMap.crypto && inputMap.crypto.value.trim()) ||
+                (inputMap.step2 && inputMap.step2.value.trim()) || '';
+            const applyBtn = btnMap[source] || btnMap.step2;
+            const packageId = checkoutState.packageId || document.getElementById('selectedPackageId')?.value;
+
+            if (!fallbackVal) {
                 showToast('Please enter a promo code.', 'error');
+                if (activeInput) activeInput.focus();
                 return;
             }
 
-            const code = input.value.trim().toUpperCase();
-            applyBtn.disabled = true;
-            applyBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+            const code = fallbackVal.toUpperCase();
+            if (applyBtn) {
+                applyBtn.disabled = true;
+                applyBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+            }
 
             try {
                 const res = await fetch('/api/promo-codes/validate', {
@@ -6144,56 +6230,41 @@
                         ...data.promo,
                         discountAmount: data.discountAmount,
                         finalFee: data.finalFee,
-                        baseFee: data.baseFee
+                        baseFee: data.baseFee,
+                        baseBdtPrice: data.baseBdtPrice,
+                        finalBdtPrice: data.finalBdtPrice
                     };
-                    input.value = appliedPromoData.code;
-                    input.readOnly = true;
-                    applyBtn.style.display = 'none';
-                    removeBtn.style.display = 'inline-block';
-                    if (successTag) successTag.style.display = 'inline-block';
-                    if (msgEl) {
-                        msgEl.style.display = 'block';
-                        msgEl.style.color = '#2ecc71';
-                        msgEl.innerHTML = `<i class="fas fa-check-circle"></i> ${data.message || 'Promo code applied successfully!'}`;
-                    }
-                    showToast(`🎉 "${appliedPromoData.code}" applied! You received a $${data.discountAmount} discount.`, 'success');
+                    const discLabel = appliedPromoData.discountType === 'percentage'
+                        ? `${appliedPromoData.discountValue}% OFF`
+                        : `$${appliedPromoData.discountValue} OFF`;
+                    syncHomePromoUi(`<i class="fas fa-check-circle"></i> "${appliedPromoData.code}" applied (${discLabel})!`, '#2ecc71');
+                    showToast(`🎉 "${appliedPromoData.code}" applied! You saved $${formatHomeUsd(data.discountAmount)}.`, 'success');
                     renderPaymentMethodInstruction();
                 } else {
                     appliedPromoData = null;
-                    if (msgEl) {
-                        msgEl.style.display = 'block';
-                        msgEl.style.color = '#e74c3c';
-                        msgEl.innerHTML = `<i class="fas fa-exclamation-circle"></i> ${data.message || 'Invalid promo code.'}`;
-                    }
+                    syncHomePromoUi(`<i class="fas fa-exclamation-circle"></i> ${data.message || 'Invalid promo code.'}`, '#e74c3c');
                     showToast(data.message || 'Promo code is invalid or expired.', 'error');
                 }
             } catch (err) {
                 showToast('Failed to validate promo code.', 'error');
             } finally {
-                applyBtn.disabled = false;
-                applyBtn.innerHTML = 'Apply';
+                if (applyBtn) {
+                    applyBtn.disabled = false;
+                    applyBtn.innerHTML = 'Apply';
+                }
             }
         }
 
         function removePromoCode(rerender = true) {
             appliedPromoData = null;
-            const input = document.getElementById('buyPromoCodeInput');
-            const msgEl = document.getElementById('buyPromoMessage');
-            const applyBtn = document.getElementById('buyApplyPromoBtn');
-            const removeBtn = document.getElementById('buyRemovePromoBtn');
-            const successTag = document.getElementById('buyPromoSuccessTag');
-
-            if (input) {
-                input.value = '';
-                input.readOnly = false;
-            }
-            if (applyBtn) applyBtn.style.display = 'inline-block';
-            if (removeBtn) removeBtn.style.display = 'none';
-            if (successTag) successTag.style.display = 'none';
-            if (msgEl) {
-                msgEl.style.display = 'none';
-                msgEl.innerHTML = '';
-            }
+            ['buyPromoCodeInput', 'localPromoCodeInput', 'cryptoPromoCodeInput'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) {
+                    el.value = '';
+                    el.readOnly = false;
+                }
+            });
+            syncHomePromoUi('', '#2ecc71');
             if (rerender) {
                 renderPaymentMethodInstruction();
             }

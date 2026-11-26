@@ -4464,13 +4464,54 @@ function getPromoCodes() {
   return codes;
 }
 
-function savePromoCodes(codes) {
-  writeJson(PROMO_CODES_FILE, codes);
+function savePromoCodes(codes, singlePromo = null) {
+  writeJson(PROMO_CODES_FILE, codes, singlePromo);
   if (Array.isArray(codes) && codes.length > 0) {
-    writeJson(PROMO_CODES_PERMANENT_STORE_FILE, codes);
+    writeJson(PROMO_CODES_PERMANENT_STORE_FILE, codes, singlePromo);
     backupToExternalSafeDir(PROMO_CODES_FILE, codes);
     backupToExternalSafeDir(PROMO_CODES_PERMANENT_STORE_FILE, codes);
   }
+  if (singlePromo && db && db.isMySqlActive() && typeof db.savePromoCode === 'function') {
+    db.savePromoCode(singlePromo).catch(e => console.error('[DIRECT MYSQL PROMO SAVE ERROR]:', e.message));
+  }
+}
+
+// Resolve promo code from Admin promo_codes store OR active Partner primary/campaign code
+function findPromoOrPartnerFallback(cleanCode, codesList) {
+  const codes = Array.isArray(codesList) ? codesList : getPromoCodes();
+  const direct = codes.find(c => c && c.code && c.code.toUpperCase() === cleanCode);
+  if (direct) return { promo: direct, isVirtualPartnerFallback: false };
+
+  try {
+    const partners = getPartners();
+    let matchedPartner = partners.find(p => p && p.status === 'active' && p.promoCode && p.promoCode.toUpperCase() === cleanCode);
+    if (!matchedPartner && cleanCode.includes('-')) {
+      const baseCode = cleanCode.split('-')[0];
+      matchedPartner = partners.find(p => p && p.status === 'active' && p.promoCode && p.promoCode.toUpperCase() === baseCode);
+    }
+    if (matchedPartner) {
+      return {
+        promo: {
+          id: `promo_part_${matchedPartner.id}`,
+          code: cleanCode,
+          discountType: 'percentage',
+          discountValue: Number(matchedPartner.traderDiscount) || 5,
+          packageId: 'all',
+          packageIds: ['all'],
+          maxUses: null,
+          usedCount: 0,
+          expiresAt: null,
+          status: 'active',
+          isPartnerCode: true,
+          partnerId: matchedPartner.id,
+          notes: `Affiliate Partner Promo: ${matchedPartner.name || ''}`
+        },
+        isVirtualPartnerFallback: true
+      };
+    }
+  } catch (e) {}
+
+  return { promo: null, isVirtualPartnerFallback: false };
 }
 
 function isPromoApplicableToPackage(promo, targetPkgId) {
@@ -5791,7 +5832,7 @@ app.post('/api/challenges/buy', authenticateToken, (req, res) => {
   if (promoCode && typeof promoCode === 'string' && promoCode.trim()) {
     const codes = getPromoCodes();
     const cleanPromoCode = promoCode.trim().toUpperCase();
-    const foundPromo = codes.find(c => c.code && c.code.toUpperCase() === cleanPromoCode);
+    const { promo: foundPromo, isVirtualPartnerFallback } = findPromoOrPartnerFallback(cleanPromoCode, codes);
     if (!foundPromo) {
       return res.status(400).json({ success: false, message: 'প্রদত্ত প্রোমো কোডটি সঠিক নয়।' });
     }
@@ -5801,7 +5842,7 @@ app.post('/api/challenges/buy', authenticateToken, (req, res) => {
     if (foundPromo.expiresAt && new Date(foundPromo.expiresAt) < new Date()) {
       return res.status(400).json({ success: false, message: 'এই প্রোমো কোডটির মেয়াদ উত্তীর্ণ হয়ে গেছে।' });
     }
-    if (foundPromo.maxUses && foundPromo.usedCount >= foundPromo.maxUses) {
+    if (foundPromo.maxUses && (foundPromo.usedCount || 0) >= foundPromo.maxUses) {
       return res.status(400).json({ success: false, message: 'এই প্রোমো কোডটির সর্বোচ্চ ব্যবহার সম্পন্ন হয়েছে।' });
     }
     if (!isPromoApplicableToPackage(foundPromo, pkg.id)) {
@@ -5812,14 +5853,17 @@ app.post('/api/challenges/buy', authenticateToken, (req, res) => {
     if (foundPromo.discountType === 'percentage') {
       promoDiscountAmount = Math.round((pkg.fee * (parseFloat(foundPromo.discountValue) / 100)) * 100) / 100;
     } else {
-      promoDiscountAmount = Math.min(pkg.fee - 1, parseFloat(foundPromo.discountValue));
+      promoDiscountAmount = Math.min(Math.max(0, pkg.fee - 0.5), parseFloat(foundPromo.discountValue));
     }
-    finalFee = Math.max(1, Math.round((pkg.fee - promoDiscountAmount) * 100) / 100);
+    finalFee = Math.max(0.5, Math.round((pkg.fee - promoDiscountAmount) * 100) / 100);
     promoDiscountAmount = Math.round((pkg.fee - finalFee) * 100) / 100;
 
-    // Increment usage
-    foundPromo.usedCount = (foundPromo.usedCount || 0) + 1;
-    savePromoCodes(codes);
+    // Increment usage in persistent store & MySQL
+    if (!isVirtualPartnerFallback) {
+      foundPromo.usedCount = (foundPromo.usedCount || 0) + 1;
+      foundPromo.updatedAt = new Date().toISOString();
+      savePromoCodes(codes, foundPromo);
+    }
     appliedPromo = foundPromo;
   }
 
@@ -11649,7 +11693,7 @@ app.post('/api/admin/promo-codes', authenticateAdminToken, (req, res) => {
   };
 
   codes.unshift(newPromo);
-  savePromoCodes(codes);
+  savePromoCodes(codes, newPromo);
 
   res.status(201).json({
     success: true,
@@ -11735,7 +11779,7 @@ app.put('/api/admin/promo-codes/:id', authenticateAdminToken, (req, res) => {
 
   currentPromo.updatedAt = new Date().toISOString();
   codes[index] = currentPromo;
-  savePromoCodes(codes);
+  savePromoCodes(codes, currentPromo);
 
   res.json({
     success: true,
@@ -11779,7 +11823,7 @@ app.post('/api/promo-codes/validate', (req, res) => {
 
   const cleanCode = code.trim().toUpperCase();
   const codes = getPromoCodes();
-  const promo = codes.find(c => c.code && c.code.toUpperCase() === cleanCode);
+  const { promo } = findPromoOrPartnerFallback(cleanCode, codes);
 
   if (!promo) {
     return res.status(404).json({ success: false, message: 'প্রোমো কোডটি সঠিক নয়।' });
@@ -11805,6 +11849,8 @@ app.post('/api/promo-codes/validate', (req, res) => {
   let baseFee = 0;
   let discountAmount = 0;
   let finalFee = 0;
+  let baseBdtPrice = null;
+  let finalBdtPrice = null;
 
   if (packageId) {
     const enrichedPackages = getEnrichedPackages();
@@ -11814,10 +11860,16 @@ app.post('/api/promo-codes/validate', (req, res) => {
       if (promo.discountType === 'percentage') {
         discountAmount = Math.round((baseFee * (parseFloat(promo.discountValue) / 100)) * 100) / 100;
       } else {
-        discountAmount = Math.min(baseFee - 1, parseFloat(promo.discountValue));
+        discountAmount = Math.min(Math.max(0, baseFee - 0.5), parseFloat(promo.discountValue));
       }
-      finalFee = Math.max(1, Math.round((baseFee - discountAmount) * 100) / 100);
+      finalFee = Math.max(0.5, Math.round((baseFee - discountAmount) * 100) / 100);
       discountAmount = Math.round((baseFee - finalFee) * 100) / 100;
+
+      if (pkg.bdtPrice && !isNaN(Number(pkg.bdtPrice)) && Number(pkg.bdtPrice) > 0) {
+        baseBdtPrice = Math.round(Number(pkg.bdtPrice));
+        const ratio = baseFee > 0 ? (finalFee / baseFee) : 1;
+        finalBdtPrice = Math.max(10, Math.round(baseBdtPrice * ratio));
+      }
     }
   }
 
@@ -11836,6 +11888,8 @@ app.post('/api/promo-codes/validate', (req, res) => {
     baseFee,
     discountAmount,
     finalFee,
+    baseBdtPrice,
+    finalBdtPrice,
     message: `প্রোমো কোড "${promo.code}" কার্যকর হয়েছে! ${promo.discountType === 'percentage' ? promo.discountValue + '% ডিসকাউন্ট' : '$' + promo.discountValue + ' ডিসকাউন্ট'} প্রযোজ্য।`
   });
 });
@@ -12652,7 +12706,7 @@ app.post('/api/admin/partners', authenticateAdminToken, (req, res) => {
     try {
       const promoCodes = getPromoCodes();
       if (!promoCodes.some(c => c.code && c.code.toUpperCase() === cleanPromo)) {
-        promoCodes.unshift({
+        const partnerPromoObj = {
           id: `promo_part_${newPartner.id}`,
           code: cleanPromo,
           discountType: 'percentage',
@@ -12666,8 +12720,9 @@ app.post('/api/admin/partners', authenticateAdminToken, (req, res) => {
           isPartnerCode: true,
           partnerId: newPartner.id,
           createdAt: new Date().toISOString()
-        });
-        savePromoCodes(promoCodes);
+        };
+        promoCodes.unshift(partnerPromoObj);
+        savePromoCodes(promoCodes, partnerPromoObj);
       }
     } catch (promoErr) {
       console.warn('[Sync Partner Promo Warning]', promoErr.message);
@@ -12729,7 +12784,7 @@ app.put('/api/admin/partners/:id', authenticateAdminToken, (req, res) => {
         promoCodes[pIdx].code = cleanPromo;
         promoCodes[pIdx].discountValue = partners[idx].traderDiscount || 5;
         promoCodes[pIdx].status = partners[idx].status === 'active' ? 'active' : 'inactive';
-        savePromoCodes(promoCodes);
+        savePromoCodes(promoCodes, promoCodes[pIdx]);
       }
     } catch (e) {
       console.warn('[Sync Promo on Partner Update Warning]', e.message);
@@ -13077,7 +13132,7 @@ app.post('/api/partner/auth/verify-email', async (req, res) => {
     try {
       const promoCodes = getPromoCodes();
       if (!promoCodes.some(c => c.code && c.code.toUpperCase() === (partner.promoCode || '').toUpperCase())) {
-        promoCodes.unshift({
+        const verifiedPartnerPromo = {
           id: `promo_part_${partner.id}`,
           code: partner.promoCode,
           discountType: 'percentage',
@@ -13092,8 +13147,9 @@ app.post('/api/partner/auth/verify-email', async (req, res) => {
           partnerId: partner.id,
           partnerName: partner.name,
           createdAt: new Date().toISOString()
-        });
-        savePromoCodes(promoCodes);
+        };
+        promoCodes.unshift(verifiedPartnerPromo);
+        savePromoCodes(promoCodes, verifiedPartnerPromo);
       }
     } catch (e) {
       console.warn('[Sync Promo on Partner Verify]', e.message);
@@ -14414,7 +14470,7 @@ app.post('/api/admin/partner-promo-requests/:id/action', authenticateAdminToken,
       } else {
         promoCodes.unshift(newPromoObj);
       }
-      savePromoCodes(promoCodes);
+      savePromoCodes(promoCodes, newPromoObj);
 
       return res.json({ success: true, message: `Promo code "${item.promoCode}" (${discount}% discount) approved successfully!`, request: item });
     } else if (action === 'reject') {
