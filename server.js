@@ -4720,8 +4720,8 @@ const CLASSIC_RULES = [
     id: 1,
     titleEn: "+30% Profit Target & Min 10 Trading Days",
     titleBn: "+৩০% প্রফিট টার্গেট ও নূন্যতম ১০ ট্রেডিং দিন",
-    descEn: "Achieve a +30% profit target with no maximum time pressure. Maintain active trading for at least 10 days to prove consistency.",
-    descBn: "কোন সময়সীমা ছাড়াই +৩০% প্রফিট টার্গেট অর্জন করুন। নিজের ট্রেডিং ডিসিপ্লিন প্রমাণের জন্য নূন্যতম ১০ দিন ট্রেড করতে হবে।"
+    descEn: "Reach +30% profit across at least 10 active days with no time limit. Over 3 simultaneous open trades count as Hedging; >3 times voids the challenge even if completed.",
+    descBn: "কোনো সময়সীমা ছাড়াই নূন্যতম ১০ দিন ট্রেড করে +৩০% প্রফিট অর্জন করুন। একসাথে ৩টির বেশি চলমান ট্রেড হেজিং; ৩ বারের বেশি ধরা পড়লে চ্যালেঞ্জ কমপ্লিট হলেও বাতিল হবে।"
   },
   {
     id: 2,
@@ -7838,8 +7838,158 @@ function saveSyncedTrades(trades, singleTrade = null) {
 // ==========================================
 // REAL-TIME CLASSIC PROP RULES & METRICS ENGINE
 // Strict Enforcement of Daily Loss, Max Drawdown,
+// Hedging (>3 concurrent trades, >3 incidents = Disqualified),
 // Trading Days / Duration, and Win Rate Qualification
 // ==========================================
+function parseTimeframeToSeconds(tf) {
+  if (!tf || typeof tf !== 'string') return 0;
+  const m = tf.trim().match(/^(\d+(?:\.\d+)?)\s*(s|sec|m|min|h|hr)$/i);
+  if (!m) return 0;
+  const val = parseFloat(m[1]);
+  const unit = m[2].toLowerCase();
+  if (unit.startsWith('h')) return Math.round(val * 3600);
+  if (unit.startsWith('m')) return Math.round(val * 60);
+  return Math.max(1, Math.round(val));
+}
+
+function getTradeDurationMs(t) {
+  if (!t) return 60000;
+  const durSec = Number(t.durationSeconds);
+  const tfSec = parseTimeframeToSeconds(t.timeframe);
+  const fallbackSec = (durSec > 0 && isFinite(durSec)) ? durSec : (tfSec > 0 ? tfSec : 60);
+
+  if (t.openTime && t.closeTime && t.closeTime !== t.syncedAt) {
+    const rawOpen = parseRawQuotexUtcZeroMs(String(t.openTime));
+    const rawClose = parseRawQuotexUtcZeroMs(String(t.closeTime));
+    if (rawOpen > 0 && rawClose > rawOpen) {
+      const rawDiff = rawClose - rawOpen;
+      const plausibleCeiling = (durSec > 0 && durSec !== 60)
+        ? Math.max(durSec * 1000 + 60000, durSec * 2000)
+        : 4 * 60 * 60 * 1000;
+      if (rawDiff <= plausibleCeiling) {
+        return Math.max(1000, rawDiff);
+      }
+    }
+  }
+
+  if (typeof t.openTimestamp === 'number' && t.openTimestamp > 0 &&
+      typeof t.closeTimestamp === 'number' && t.closeTimestamp > t.openTimestamp) {
+    const tsDiff = t.closeTimestamp - t.openTimestamp;
+    if (tsDiff <= 4 * 60 * 60 * 1000 && (!durSec || durSec === 60 || Math.abs(tsDiff - durSec * 1000) <= 60000)) {
+      return Math.max(1000, tsDiff);
+    }
+  }
+
+  return Math.max(1000, Math.round(fallbackSec * 1000));
+}
+
+// Detects >3 simultaneous open trades ("Hedging") via deterministic half-open [openMs, closeMs) sweep-line
+function analyzeClassicPropHedging(trades) {
+  if (!Array.isArray(trades) || trades.length === 0) {
+    return { hedgingIncidentsCount: 0, hedgingTradesCount: 0, hedgingEpisodes: [], changedTrades: [] };
+  }
+
+  const changedTrades = [];
+  const intervals = trades.map((t, idx) => {
+    const openMs = getTradeExecutionTime(t);
+    const durMs = getTradeDurationMs(t);
+    const closeMs = openMs + durMs;
+    return { idx, trade: t, openMs, closeMs };
+  }).filter(item => item.openMs > 0 && item.closeMs > item.openMs);
+
+  const timeMap = new Map();
+  intervals.forEach(item => {
+    if (!timeMap.has(item.openMs)) timeMap.set(item.openMs, { closes: [], opens: [] });
+    if (!timeMap.has(item.closeMs)) timeMap.set(item.closeMs, { closes: [], opens: [] });
+    timeMap.get(item.openMs).opens.push(item);
+    timeMap.get(item.closeMs).closes.push(item);
+  });
+
+  const sortedTimes = Array.from(timeMap.keys()).sort((a, b) => a - b);
+  const activeSet = new Set();
+  const tradeHedgingMeta = new Map();
+  const hedgingEpisodes = [];
+
+  let inHedgingEpisode = false;
+  let hedgingIncidentsCount = 0;
+  let currentEpisode = null;
+
+  sortedTimes.forEach(ts => {
+    const bucket = timeMap.get(ts);
+    // Process expiring trades BEFORE newly opening trades at identical boundary timestamps
+    bucket.closes.forEach(item => activeSet.delete(item));
+    bucket.opens.forEach(item => activeSet.add(item));
+
+    if (activeSet.size > 3) {
+      if (!inHedgingEpisode) {
+        inHedgingEpisode = true;
+        hedgingIncidentsCount++;
+        currentEpisode = {
+          incidentNumber: hedgingIncidentsCount,
+          startedAt: new Date(ts).toISOString(),
+          endedAt: null,
+          peakConcurrent: activeSet.size,
+          tradeIds: new Set()
+        };
+        hedgingEpisodes.push(currentEpisode);
+      } else if (currentEpisode) {
+        currentEpisode.peakConcurrent = Math.max(currentEpisode.peakConcurrent, activeSet.size);
+      }
+
+      activeSet.forEach(item => {
+        const t = item.trade;
+        const prev = tradeHedgingMeta.get(t);
+        if (!prev) {
+          tradeHedgingMeta.set(t, {
+            incidentNum: hedgingIncidentsCount,
+            peakConcurrent: activeSet.size
+          });
+        } else {
+          prev.peakConcurrent = Math.max(prev.peakConcurrent, activeSet.size);
+        }
+        if (currentEpisode && (t.id || t.ticketId)) {
+          currentEpisode.tradeIds.add(t.id || t.ticketId);
+        }
+      });
+    } else {
+      if (inHedgingEpisode && currentEpisode) {
+        currentEpisode.endedAt = new Date(ts).toISOString();
+      }
+      inHedgingEpisode = false;
+      currentEpisode = null;
+    }
+  });
+
+  let hedgingTradesCount = 0;
+  trades.forEach(t => {
+    const meta = tradeHedgingMeta.get(t);
+    if (meta) {
+      hedgingTradesCount++;
+      if (t.isHedging !== true || t.hedgingIncidentNumber !== meta.incidentNum || t.hedgingConcurrentPeak !== meta.peakConcurrent) {
+        t.isHedging = true;
+        t.hedgingIncidentNumber = meta.incidentNum;
+        t.hedgingConcurrentPeak = meta.peakConcurrent;
+        changedTrades.push(t);
+      }
+    } else if (t.isHedging || t.hedgingIncidentNumber !== undefined || t.hedgingConcurrentPeak !== undefined) {
+      t.isHedging = false;
+      delete t.hedgingIncidentNumber;
+      delete t.hedgingConcurrentPeak;
+      changedTrades.push(t);
+    }
+  });
+
+  const serializedEpisodes = hedgingEpisodes.map(ep => ({
+    incidentNumber: ep.incidentNumber,
+    startedAt: ep.startedAt,
+    endedAt: ep.endedAt,
+    peakConcurrent: ep.peakConcurrent,
+    tradesCount: ep.tradeIds.size
+  }));
+
+  return { hedgingIncidentsCount, hedgingTradesCount, hedgingEpisodes: serializedEpisodes, changedTrades };
+}
+
 function evaluateClassicPropChallenge(challenge, allSyncedTrades, options = {}) {
   const tradingTimezone = isValidTimezone(options.timezone)
     ? options.timezone
@@ -7871,6 +8021,10 @@ function evaluateClassicPropChallenge(challenge, allSyncedTrades, options = {}) 
 
   const userTrades = allSyncedTrades.filter(t => {
     const isChallengeMatch = Boolean(challengeId && t.challengeId === challengeId);
+    // Never pull trades that are explicitly bound to a DIFFERENT challenge
+    if (challengeId && t.challengeId && t.challengeId !== challengeId) {
+      return false;
+    }
     const isUserMatch = Boolean(
       (targetUserId && t.userId === targetUserId) ||
       (targetUserEmail && t.userEmail && t.userEmail.toLowerCase() === targetUserEmail) ||
@@ -7884,8 +8038,8 @@ function evaluateClassicPropChallenge(challenge, allSyncedTrades, options = {}) 
       return false;
     }
 
-    // Auto-heal trade ownership if needed
-    if (!t.challengeId || t.challengeId !== challengeId || (targetUserId && t.userId !== targetUserId)) {
+    // Auto-heal trade ownership if missing challengeId or userId
+    if (!t.challengeId || (targetUserId && t.userId !== targetUserId)) {
       t.challengeId = challengeId;
       t.challengePackage = challenge.packageName || t.challengePackage || '';
       if (targetUserId) t.userId = targetUserId;
@@ -7918,6 +8072,23 @@ function evaluateClassicPropChallenge(challenge, allSyncedTrades, options = {}) 
 
   // Group and evaluate trades sequentially (Chronological trade-by-trade anti-cheating risk engine)
   const sortedAsc = [...userTrades].sort((a, b) => getTradeExecutionTime(a) - getTradeExecutionTime(b));
+  const hedgingAnalysis = analyzeClassicPropHedging(sortedAsc);
+  const hedgingCount = hedgingAnalysis.hedgingIncidentsCount;
+  const hedgingTradesCount = hedgingAnalysis.hedgingTradesCount;
+  const hedgingEpisodes = hedgingAnalysis.hedgingEpisodes;
+  const maxHedgingAllowed = 3;
+  const isHedgingLimitExceeded = (hedgingCount > maxHedgingAllowed);
+
+  if (hedgingAnalysis.changedTrades.length > 0 && options.allowSaveTrades !== false) {
+    saveSyncedTrades(allSyncedTrades);
+    if (db && db.isMySqlActive()) {
+      hedgingAnalysis.changedTrades.forEach(tr => {
+        if (tr && tr.id) {
+          db.saveSyncedTrade(tr).catch(e => console.error('[MYSQL HEDGING TRADE SAVE ERROR]:', e.message));
+        }
+      });
+    }
+  }
   const dayMap = {};
   let runningRawBalance = initialCapital;
   let runningEffectiveBalance = initialCapital;
@@ -8147,39 +8318,57 @@ function evaluateClassicPropChallenge(challenge, allSyncedTrades, options = {}) 
   let violatedRule = null;
   let failReasonText = null;
 
-  // 1. RULE 1: Daily Loss Limit Breached
-  if (isDailyLossHit) {
-    newStatus = 'failed';
-    failReason = 'DAILY_LOSS_LIMIT_EXCEEDED';
-    violatedRule = `দৈনিক সর্বোচ্চ লস সীমা (-${dailyLossPercent}%) অতিক্রম`;
-    failReasonText = dailyLossHitDetails || `দৈনিক সর্বোচ্চ লস সীমা ($${dailyLossLimitDollar.toFixed(2)} / -${dailyLossPercent}%) ছুঁয়ে ফেলা বা অতিক্রম করায় চ্যালেঞ্জটি ডিসকোয়ালিফাই করা হয়েছে।`;
-  }
-  // 2. RULE 2: Max Drawdown Limit Breached
-  else if (isMaxDrawdownHit) {
-    newStatus = 'failed';
-    failReason = 'MAX_DRAWDOWN_EXCEEDED';
-    violatedRule = `সর্বোচ্চ ড্র-ডাউন সীমা (-${maxDrawdownPercent}%) অতিক্রম`;
-    failReasonText = maxDrawdownHitDetails || `সর্বোচ্চ লস সীমা/ড্র-ডাউন ($${maxDrawdownLimitDollar.toFixed(2)} / -${maxDrawdownPercent}%) ছুঁয়ে ফেলা বা অতিক্রম করায় চ্যালেঞ্জটি ডিসকোয়ালিফাই করা হয়েছে।`;
-  }
-  // 3. RULE 4: Profit Target Reached AND Minimum Trading Days Completed -> Win Rate Check!
-  else if (isTargetReached && isDaysReached) {
-    if (isWinRateReached) {
-      newStatus = 'passed';
-    } else {
+  // Already-completed/passed challenges MUST NEVER be retroactively voided or failed.
+  // They preserve their completed status while their hedging trades retain the Hedging badge.
+  const isAlreadyFinalized = (
+    challenge.status === 'passed' ||
+    challenge.status === 'funded' ||
+    challenge.status === 'failed' ||
+    challenge.status === 'rejected'
+  );
+
+  if (!isAlreadyFinalized) {
+    // 1. RULE 1A: Daily Loss Limit Breached
+    if (isDailyLossHit) {
       newStatus = 'failed';
-      failReason = 'WIN_RATE_NOT_MET';
-      violatedRule = `ন্যূনতম উইন রেট (${minWinRate}%) অর্জন করতে ব্যর্থ`;
-      failReasonText = `প্রফিট টার্গেট ও ট্রেডিং দিন অর্জিত হলেও নির্ধারিত ন্যূনতম উইন রেট (${minWinRate}%) পূরণ না হওয়ায় (বর্তমান অর্জিত উইন রেট: ${currentWinRateNum.toFixed(1)}%) চ্যালেঞ্জটি ডিসকোয়ালিফাই করা হয়েছে।`;
+      failReason = 'DAILY_LOSS_LIMIT_EXCEEDED';
+      violatedRule = `দৈনিক সর্বোচ্চ লস সীমা (-${dailyLossPercent}%) অতিক্রম`;
+      failReasonText = dailyLossHitDetails || `দৈনিক সর্বোচ্চ লস সীমা ($${dailyLossLimitDollar.toFixed(2)} / -${dailyLossPercent}%) ছুঁয়ে ফেলা বা অতিক্রম করায় চ্যালেঞ্জটি ডিসকোয়ালিফাই করা হয়েছে।`;
     }
-  }
-  // 4. RULE 3: Trading Days Exceeded or Calendar Expired without reaching profit target
-  else if ((isCalendarExpired || isDaysExceeded) && !isTargetReached) {
-    newStatus = 'failed';
-    failReason = 'TIME_LIMIT_EXCEEDED';
-    violatedRule = isDaysExceeded ? 'নির্ধারিত ট্রেডিং দিন অতিক্রান্ত' : 'নির্ধারিত সময়সীমা অতিক্রান্ত';
-    failReasonText = isDaysExceeded
-      ? `নির্ধারিত সর্বোচ্চ ট্রেডিং দিন (${maxAllowedDurationDays} দিন) অতিক্রম করার পরেও প্রফিট টার্গেট অর্জিত না হওয়ায় চ্যালেঞ্জটি ডিসকোয়ালিফাই করা হয়েছে।`
-      : 'চ্যালেঞ্জের নির্ধারিত সময়সীমা অতিক্রান্ত হয়েছে। নির্দিষ্ট মেয়াদের মধ্যে লক্ষ্য অর্জিত না হওয়ায় চ্যালেঞ্জটি স্বয়ংক্রিয়ভাবে ডিসকোয়ালিফাই ও বন্ধ করা হয়েছে।';
+    // 2. RULE 2: Max Drawdown Limit Breached
+    else if (isMaxDrawdownHit) {
+      newStatus = 'failed';
+      failReason = 'MAX_DRAWDOWN_EXCEEDED';
+      violatedRule = `সর্বোচ্চ ড্র-ডাউন সীমা (-${maxDrawdownPercent}%) অতিক্রম`;
+      failReasonText = maxDrawdownHitDetails || `সর্বোচ্চ লস সীমা/ড্র-ডাউন ($${maxDrawdownLimitDollar.toFixed(2)} / -${maxDrawdownPercent}%) ছুঁয়ে ফেলা বা অতিক্রম করায় চ্যালেঞ্জটি ডিসকোয়ালিফাই করা হয়েছে।`;
+    }
+    // 3. RULE 1B: Anti-Hedging (>3 simultaneous trades caught >3 times -> voids even if targets completed)
+    else if (isHedgingLimitExceeded) {
+      newStatus = 'failed';
+      failReason = 'HEDGING_LIMIT_EXCEEDED';
+      violatedRule = `রুল #১: ৩ বারের বেশি হেজিং সীমা অতিক্রম (${hedgingCount} বার)`;
+      failReasonText = `উইনিং রেশিও বাড়াতে একই সময়ে ৩টির বেশি ট্রেড চলমান রেখে ৩ বারের বেশি হেজিং (${hedgingCount} বার) ধরা পড়ায় চ্যালেঞ্জটি বাতিল ও ডিসকোয়ালিফাই করা হয়েছে।`;
+    }
+    // 4. RULE 4: Profit Target Reached AND Minimum Trading Days Completed -> Win Rate Check!
+    else if (isTargetReached && isDaysReached) {
+      if (isWinRateReached) {
+        newStatus = 'passed';
+      } else {
+        newStatus = 'failed';
+        failReason = 'WIN_RATE_NOT_MET';
+        violatedRule = `ন্যূনতম উইন রেট (${minWinRate}%) অর্জন করতে ব্যর্থ`;
+        failReasonText = `প্রফিট টার্গেট ও ট্রেডিং দিন অর্জিত হলেও নির্ধারিত ন্যূনতম উইন রেট (${minWinRate}%) পূরণ না হওয়ায় (বর্তমান অর্জিত উইন রেট: ${currentWinRateNum.toFixed(1)}%) চ্যালেঞ্জটি ডিসকোয়ালিফাই করা হয়েছে।`;
+      }
+    }
+    // 5. RULE 3: Trading Days Exceeded or Calendar Expired without reaching profit target
+    else if ((isCalendarExpired || isDaysExceeded) && !isTargetReached) {
+      newStatus = 'failed';
+      failReason = 'TIME_LIMIT_EXCEEDED';
+      violatedRule = isDaysExceeded ? 'নির্ধারিত ট্রেডিং দিন অতিক্রান্ত' : 'নির্ধারিত সময়সীমা অতিক্রান্ত';
+      failReasonText = isDaysExceeded
+        ? `নির্ধারিত সর্বোচ্চ ট্রেডিং দিন (${maxAllowedDurationDays} দিন) অতিক্রম করার পরেও প্রফিট টার্গেট অর্জিত না হওয়ায় চ্যালেঞ্জটি ডিসকোয়ালিফাই করা হয়েছে।`
+        : 'চ্যালেঞ্জের নির্ধারিত সময়সীমা অতিক্রান্ত হয়েছে। নির্দিষ্ট মেয়াদের মধ্যে লক্ষ্য অর্জিত না হওয়ায় চ্যালেঞ্জটি স্বয়ংক্রিয়ভাবে ডিসকোয়ালিফাই ও বন্ধ করা হয়েছে।';
+    }
   }
 
   const isPassed = (newStatus === 'passed') || (challenge.status === 'passed');
@@ -8228,6 +8417,12 @@ function evaluateClassicPropChallenge(challenge, allSyncedTrades, options = {}) 
     lossesCount: validLosses,
     disqualifiedWinsCount: disqualifiedWins,
     totalTradesCount: userTrades.length,
+    hedgingCount,
+    hedgingIncidentsCount: hedgingCount,
+    hedgingTradesCount,
+    maxHedgingAllowed,
+    isHedgingLimitExceeded: (!isAlreadyFinalized && isHedgingLimitExceeded),
+    hedgingEpisodes,
     isTargetReached,
     isDaysReached,
     isWinRateReached,
@@ -8247,15 +8442,19 @@ function evaluateClassicPropChallenge(challenge, allSyncedTrades, options = {}) 
     failReasonText,
     tradingDaysCompleted,
     netEffectiveProfit,
-    currentWinRateNum
+    currentWinRateNum,
+    hedgingCount,
+    hedgingTradesCount,
+    isHedgingLimitExceeded
   };
 }
 
 // Applies evaluation state changes to challenge, saves challenges, and triggers notifications
 function applyClassicChallengeEvaluation(challenge, evalResult, allChallenges) {
   if (!challenge || !evalResult) return false;
+  if (challenge.status !== 'in_progress') return false;
   let modified = false;
-  const { newStatus, failReason, violatedRule, failReasonText, tradingDaysCompleted, netEffectiveProfit, currentWinRateNum } = evalResult;
+  const { newStatus, failReason, violatedRule, failReasonText, tradingDaysCompleted, netEffectiveProfit, currentWinRateNum, hedgingCount, hedgingTradesCount } = evalResult;
 
   if (challenge.status === 'in_progress') {
     if (newStatus === 'failed') {
@@ -8266,6 +8465,8 @@ function applyClassicChallengeEvaluation(challenge, evalResult, allChallenges) {
       challenge.failedAt = new Date().toISOString();
       challenge.isActive = false;
       challenge.isCompleted = true;
+      challenge.hedgingCount = Number(hedgingCount) || 0;
+      challenge.hedgingTradesCount = Number(hedgingTradesCount) || 0;
       modified = true;
       try {
         logUserArchive('CHALLENGE_FAILED_' + failReason, { id: challenge.userId, name: challenge.userName, email: challenge.userEmail }, {
@@ -8273,7 +8474,8 @@ function applyClassicChallengeEvaluation(challenge, evalResult, allChallenges) {
           packageName: challenge.packageName,
           failReason,
           violatedRule,
-          failReasonText
+          failReasonText,
+          hedgingCount: challenge.hedgingCount
         });
       } catch (e) {}
     } else if (newStatus === 'passed') {
@@ -8281,6 +8483,8 @@ function applyClassicChallengeEvaluation(challenge, evalResult, allChallenges) {
       challenge.passedAt = new Date().toISOString();
       challenge.isActive = false;
       challenge.isCompleted = true;
+      challenge.hedgingCount = Number(hedgingCount) || 0;
+      challenge.hedgingTradesCount = Number(hedgingTradesCount) || 0;
       modified = true;
       try {
         logUserArchive('CHALLENGE_PASSED', { id: challenge.userId, name: challenge.userName, email: challenge.userEmail }, {
@@ -8289,16 +8493,21 @@ function applyClassicChallengeEvaluation(challenge, evalResult, allChallenges) {
           fundedAmount: challenge.fundedAmount,
           broker: challenge.brokerName,
           totalPnL: netEffectiveProfit,
-          winRate: parseFloat((Number(currentWinRateNum) || 0).toFixed(1))
+          winRate: parseFloat((Number(currentWinRateNum) || 0).toFixed(1)),
+          hedgingCount: challenge.hedgingCount
         });
       } catch (e) {}
     } else {
       const roundedWinRate = parseFloat((Number(currentWinRateNum) || 0).toFixed(1));
-      if (challenge.tradingDaysCompleted !== tradingDaysCompleted || challenge.totalPnL !== netEffectiveProfit || challenge.winRate !== roundedWinRate) {
+      const hCount = Number(hedgingCount) || 0;
+      const hTradesCount = Number(hedgingTradesCount) || 0;
+      if (challenge.tradingDaysCompleted !== tradingDaysCompleted || challenge.totalPnL !== netEffectiveProfit || challenge.winRate !== roundedWinRate || (challenge.hedgingCount || 0) !== hCount || (challenge.hedgingTradesCount || 0) !== hTradesCount) {
         challenge.tradingDaysCompleted = tradingDaysCompleted;
         challenge.totalPnL = netEffectiveProfit;
         challenge.winRate = roundedWinRate;
         challenge.actualWinRate = roundedWinRate;
+        challenge.hedgingCount = hCount;
+        challenge.hedgingTradesCount = hTradesCount;
         modified = true;
       }
     }
@@ -8688,10 +8897,10 @@ app.post('/api/extension/sync-trades', (req, res) => {
     }
 
     // Real-Time Classic Prop Rules Evaluation & Disqualification Engine
-    // Strictly evaluates Daily Loss, Max Drawdown, Time/Days Limit, and Win Rate Qualification
+    // Strictly evaluates Daily Loss, Max Drawdown, Hedging, Time/Days Limit, and Win Rate Qualification
     let evalRes = null;
     if (activeChallenge && (activeChallenge.challengeModel === 'classic_prop' || activeChallenge.category === 'your_rules')) {
-      evalRes = evaluateClassicPropChallenge(activeChallenge, allSynced, { timezone: 'Asia/Dhaka', allowSaveTrades: false });
+      evalRes = evaluateClassicPropChallenge(activeChallenge, allSynced, { timezone: 'Asia/Dhaka', allowSaveTrades: true });
       applyClassicChallengeEvaluation(activeChallenge, evalRes, challenges);
     }
 
@@ -8778,7 +8987,7 @@ app.get('/api/user/synced-trades', authenticateToken, (req, res) => {
       c.userId === req.user.id || 
       (c.userEmail && c.userEmail.toLowerCase() === (req.user.email || '').toLowerCase()) || 
       (c.userTraderId && c.userTraderId.toLowerCase() === (req.user.traderId || '').toLowerCase())
-    );
+    ).sort((a, b) => new Date(b.createdAt || b.activatedAt || b.approvedAt || 0) - new Date(a.createdAt || a.activatedAt || a.approvedAt || 0));
     const isDisqualified = !activeChallenge && userChallenges.some(c => c.status === 'failed' || c.status === 'disqualified');
 
     let effectiveStartTime = 0;
@@ -8813,15 +9022,14 @@ app.get('/api/user/synced-trades', authenticateToken, (req, res) => {
       );
       if (!isChallengeMatch && !isUserMatch) return false;
 
-      // Never pull trades from an older completed/failed challenge into a newly purchased challenge
+      // Never pull trades from an older/other challenge into this challenge
       if (effectiveStartTime > 0 && getTradeExecutionTime(t) < minAllowedViewTime) return false;
-      if (t.challengeId && t.challengeId !== activeChallenge.id && !isChallengeMatch) {
-        // Only re-bind unowned or post-activation trades if they occurred during this challenge window
-        if (getTradeExecutionTime(t) < effectiveStartTime) return false;
+      if (t.challengeId && t.challengeId !== activeChallenge.id) {
+        return false;
       }
 
       // Auto-heal trade ownership: PERMANENTLY BIND TO THIS CHALLENGE
-      if (!t.challengeId || t.challengeId !== activeChallenge.id || t.userId !== activeChallenge.userId || t.userEmail !== activeChallenge.userEmail) {
+      if (!t.challengeId || t.userId !== activeChallenge.userId || t.userEmail !== activeChallenge.userEmail) {
         t.challengeId = activeChallenge.id;
         t.challengePackage = activeChallenge.packageName || t.challengePackage || '';
         t.userId = activeChallenge.userId || t.userId;
@@ -8860,21 +9068,21 @@ app.get('/api/user/synced-trades', authenticateToken, (req, res) => {
     const demoCount = userTrades.filter(t => (t.accountType || '').toLowerCase() === 'demo').length;
     const liveCount = userTrades.filter(t => (t.accountType || '').toLowerCase() === 'live').length;
 
-    // Module 2.5: Real-Time Classic Prop Rules & Metrics Engine
+    // Module 2.5: Real-Time Classic Prop Rules & Metrics Engine (runs for active AND completed Classic challenges)
+    const effectiveClassicChallenge = activeChallenge || (userChallenges.length > 0 ? userChallenges[0] : null);
+    const isClassicProp = Boolean(effectiveClassicChallenge && (effectiveClassicChallenge.challengeModel === 'classic_prop' || effectiveClassicChallenge.category === 'your_rules'));
     let classicMetrics = null;
     let finalUserTrades = userTrades;
-    if (activeChallenge && (activeChallenge.challengeModel === 'classic_prop' || activeChallenge.category === 'your_rules')) {
+    if (isClassicProp && effectiveClassicChallenge) {
       const tradingTimezone = isValidTimezone(req.query.tz)
         ? req.query.tz
         : (isValidTimezone(req.headers['x-timezone']) ? req.headers['x-timezone'] : 'Asia/Dhaka');
 
-      const evalRes = evaluateClassicPropChallenge(activeChallenge, allSynced, { timezone: tradingTimezone, allowSaveTrades: true });
-      applyClassicChallengeEvaluation(activeChallenge, evalRes, challenges);
+      const evalRes = evaluateClassicPropChallenge(effectiveClassicChallenge, allSynced, { timezone: tradingTimezone, allowSaveTrades: true });
+      applyClassicChallengeEvaluation(effectiveClassicChallenge, evalRes, challenges);
       classicMetrics = evalRes.classicMetrics;
       finalUserTrades = evalRes.userTrades;
     }
-
-    const isClassicProp = Boolean(activeChallenge && (activeChallenge.challengeModel === 'classic_prop' || activeChallenge.category === 'your_rules'));
 
     res.json({
       success: true,
@@ -8895,10 +9103,12 @@ app.get('/api/user/synced-trades', authenticateToken, (req, res) => {
       classicMetrics,
       trades: finalUserTrades,
       stats: {
-        totalTrades,
+        totalTrades: (isClassicProp && classicMetrics) ? classicMetrics.totalTradesCount : totalTrades,
         wins: (isClassicProp && classicMetrics) ? classicMetrics.winsCount : wins,
         losses: (isClassicProp && classicMetrics) ? classicMetrics.lossesCount : losses,
         disqualifiedWins: (isClassicProp && classicMetrics) ? classicMetrics.disqualifiedWinsCount : 0,
+        hedgingCount: (isClassicProp && classicMetrics) ? classicMetrics.hedgingCount : 0,
+        hedgingTradesCount: (isClassicProp && classicMetrics) ? classicMetrics.hedgingTradesCount : 0,
         winRate: (isClassicProp && classicMetrics) ? `${classicMetrics.winRate.toFixed(1)}%` : (winRate + '%'),
         totalInvested: parseFloat(totalInvested.toFixed(2)),
         grossReturn: parseFloat(grossReturn.toFixed(2)),
@@ -10054,6 +10264,7 @@ app.get('/api/admin/challenges/:id/metrics', authenticateAdminToken, (req, res) 
     let didRepairOwnership = false;
     const userTrades = allSynced.filter(t => {
       const isChallengeMatch = Boolean(challenge.id && t.challengeId === challenge.id);
+      if (challenge.id && t.challengeId && t.challengeId !== challenge.id) return false;
       const isUserMatch = Boolean(
         (targetUserId && t.userId === targetUserId) ||
         (targetUserEmail && t.userEmail && t.userEmail.toLowerCase() === targetUserEmail) ||
@@ -10061,8 +10272,8 @@ app.get('/api/admin/challenges/:id/metrics', authenticateAdminToken, (req, res) 
       );
       if (!isChallengeMatch && !isUserMatch) return false;
 
-      // Auto-heal trade ownership if needed
-      if (!t.challengeId || t.challengeId !== challenge.id || (targetUserId && t.userId !== targetUserId)) {
+      // Auto-heal trade ownership if missing
+      if (!t.challengeId || (targetUserId && t.userId !== targetUserId)) {
         t.challengeId = challenge.id;
         t.challengePackage = challenge.packageName || t.challengePackage || '';
         if (targetUserId) t.userId = targetUserId;
@@ -10128,10 +10339,12 @@ app.get('/api/admin/challenges/:id/metrics', authenticateAdminToken, (req, res) 
       classicMetrics,
       trades: finalUserTrades,
       stats: {
-        totalTrades,
+        totalTrades: (isClassicProp && classicMetrics) ? classicMetrics.totalTradesCount : totalTrades,
         wins: (isClassicProp && classicMetrics) ? classicMetrics.winsCount : wins,
         losses: (isClassicProp && classicMetrics) ? classicMetrics.lossesCount : losses,
         disqualifiedWins: (isClassicProp && classicMetrics) ? classicMetrics.disqualifiedWinsCount : 0,
+        hedgingCount: (isClassicProp && classicMetrics) ? classicMetrics.hedgingCount : 0,
+        hedgingTradesCount: (isClassicProp && classicMetrics) ? classicMetrics.hedgingTradesCount : 0,
         winRate: (isClassicProp && classicMetrics) ? `${classicMetrics.winRate.toFixed(1)}%` : (winRate + '%'),
         totalInvested: parseFloat(totalInvested.toFixed(2)),
         grossReturn: parseFloat(grossReturn.toFixed(2)),

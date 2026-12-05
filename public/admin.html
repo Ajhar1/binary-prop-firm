@@ -3605,6 +3605,7 @@
                         <option value="রুল ১: মানি ম্যানেজমেন্ট শিট অনুযায়ী সর্বোচ্চ ২৫% ব্যালেন্স ব্যবহার করে ১৫টি সেশন কমপ্লিট করার নিয়ম লঙ্ঘন">Rule 1: Max 25% Drawdown / 15 Sessions MM Sheet Violation</option>
                         <option value="রুল ২: একদিনে সর্বোচ্চ ৩টি সেশন এবং ৫ থেকে ১৫ দিনের মধ্যে চ্যালেঞ্জ সম্পন্ন করার নিয়ম লঙ্ঘন">Rule 2: Max 3 Sessions/Day or 5-15 Days Duration Violation</option>
                         <option value="রুল ৩: সকল ট্রেড ৮৫%+ রিটার্ন মার্কেটে এক্সিকিউট ও শিটের নিয়মে ট্রেড করার নিয়ম লঙ্ঘন (বা শিটের বাহিরে ট্রেড)">Rule 3: 85%+ Return Asset or Off-Sheet Trading Violation</option>
+                        <option value="রুল #১: একই সময়ে ৩টির বেশি ট্রেড চলমান রেখে ৩ বারের বেশি হেজিং (Anti-Hedging Policy)">Classic Prop Rule #1: Hedging Limit Exceeded (&gt;3 times)</option>
                         <option value="অন্যান্য গুরুতর রুলস লঙ্ঘন বা অসদুপায় অবলম্বন">Other Serious Rule Violation</option>
                     </select>
                 </div>
@@ -7859,6 +7860,9 @@
 
                                     const isDisqualified = Boolean(t.isOverRiskDisqualified || t.isDisqualified || t.isCappedDisqualified);
                                     const isCapDisq = Boolean(t.isCappedDisqualified || t.capDisqualifiedReason);
+                                    const hedgingBadgeHtml = t.isHedging
+                                        ? `<span class="notranslate" translate="no" title="একই সময়ে ৩টির বেশি ট্রেড চলমান ছিল (Hedging #${t.hedgingIncidentNumber || 1})" style="background:rgba(245,158,11,0.18); color:#fbbf24; border:1px solid rgba(245,158,11,0.45); padding:1px 6px; border-radius:4px; font-size:0.68rem; font-weight:800; letter-spacing:0.2px; white-space:nowrap;">Hedging</span>`
+                                        : '';
                                     let profitColHtml = '';
 
                                     const resultBadge = isRefund
@@ -7887,6 +7891,7 @@
                                                     <span style="background:${badgeBg}; color:${badgeColor}; border:1px solid ${badgeBorder}; padding:2px 8px; border-radius:6px; font-weight:800; font-size:0.72rem; display:inline-flex; align-items:center; gap:4px;">
                                                         <i class="fas fa-ban"></i> ${isCapDisq ? 'ক্যাপ পূর্ণ (গণ্য হয়নি)' : 'গণ্য হয়নি'}
                                                     </span>
+                                                    ${hedgingBadgeHtml}
                                                 </div>
                                                 <div style="font-size:0.72rem; color:${noteTextColor}; background:${noteBg}; border:1px solid ${noteBorder}; border-left:3px solid ${noteBorderLeft}; padding:4px 8px; border-radius:5px; font-weight:700; display:inline-flex; align-items:center; gap:5px; line-height:1.3;">
                                                     <i class="fas ${noteIcon}" style="color:${noteIconColor}; flex-shrink:0;"></i>
@@ -7901,6 +7906,7 @@
                                                     <span style="font-weight:800; color:#00e676; font-size:0.92rem;">+$${(t.effectiveProfit || 0).toFixed(2)}</span>
                                                     <span style="background:rgba(167,139,250,0.18); color:#c4b5fd; border:1px solid rgba(167,139,250,0.4); padding:2px 6px; border-radius:4px; font-size:0.7rem; font-weight:800;">ক্যাপ ট্রিম</span>
                                                     ${resultBadge}
+                                                    ${hedgingBadgeHtml}
                                                 </div>
                                                 <div style="font-size:0.7rem; color:#94a3b8;">+$${t.trimmedProfit.toFixed(2)} অতিরিক্ত ট্রিম হয়েছে</div>
                                             </div>
@@ -7908,10 +7914,13 @@
                                     } else {
                                         const profitColor = isRefund ? '#fbbf24' : (isWin ? '#00e676' : '#ff5252');
                                         profitColHtml = `
-                                            <span style="font-weight:800; color:${profitColor}; font-size:0.92rem;">
-                                                ${prof >= 0 && !isRefund ? '+' : ''}$${prof.toFixed(2)}
-                                            </span>
-                                            ${resultBadge}
+                                            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                                <span style="font-weight:800; color:${profitColor}; font-size:0.92rem;">
+                                                    ${prof >= 0 && !isRefund ? '+' : ''}$${prof.toFixed(2)}
+                                                </span>
+                                                ${resultBadge}
+                                                ${hedgingBadgeHtml}
+                                            </div>
                                         `;
                                     }
 
@@ -8316,6 +8325,7 @@
                                     </div>
                                     <div style="display:flex; justify-content:space-between; font-size:0.75rem;">
                                         <span style="color:#00e676; font-weight:700;">উইন: ${totalTrades > 0 ? ((wins / totalTrades) * 100).toFixed(0) : 0}%</span>
+                                        ${Number(cm.hedgingCount || ch?.hedgingCount || 0) > 0 ? `<span class="notranslate" translate="no" style="color:${Number(cm.hedgingCount || ch?.hedgingCount || 0) > 3 ? '#f87171' : '#fbbf24'}; font-weight:800;">Hedging: ${Number(cm.hedgingCount || ch?.hedgingCount || 0)}/3</span>` : ''}
                                         <span style="color:#ef4444; font-weight:700;">লস: ${totalTrades > 0 ? ((losses / totalTrades) * 100).toFixed(0) : 0}%</span>
                                     </div>
                                 </div>
@@ -8354,15 +8364,12 @@
                     sessionsContainer.innerHTML = renderAdminSyncedTradesTableHtml(trades, ch);
                     return;
                 } else if (traderSessionHistoryFilter === 'failed') {
-                    if (structured.failedGroups.length === 0) {
-                        sessionsContainer.innerHTML = `
-                            <div style="text-align:center; padding:2.2rem 1rem; background:rgba(255,255,255,0.02); border-radius:12px; border:1px dashed rgba(255,255,255,0.1); color:var(--text-secondary); font-size:0.86rem;">
-                                No disqualified challenges found for this trader.
-                            </div>
-                        `;
-                        return;
-                    }
-                    sessionsContainer.innerHTML = structured.failedGroups.map(grp => renderChallengeGroupBlockHtml(grp)).join('');
+                    sessionsContainer.innerHTML = `
+                        <div style="margin-bottom:1.2rem;">
+                            ${renderAdminSyncedTradesTableHtml(trades, ch)}
+                        </div>
+                        ${structured.failedGroups.length > 0 ? structured.failedGroups.map(grp => renderChallengeGroupBlockHtml(grp)).join('') : ''}
+                    `;
                     return;
                 } else {
                     // 'all'

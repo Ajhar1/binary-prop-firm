@@ -8269,6 +8269,10 @@
                 reasonTitle = '⏰ নির্ধারিত ট্রেডিং সময়সীমা অতিক্রম (Time Limit Exceeded):';
                 reasonText = challenge.failReasonText || 'চ্যালেঞ্জটির নির্ধারিত ট্রেডিং দিন ও সময় অতিক্রান্ত হয়েছে কিন্তু নির্ধারিত লক্ষ্য সম্পন্ন হয়নি।';
                 ruleTag = challenge.violatedRule || 'সময়সীমা অতিক্রম';
+            } else if (challenge.failReason === 'HEDGING_LIMIT_EXCEEDED') {
+                reasonTitle = '🚫 অ্যান্টি-হেজিং নীতি লঙ্ঘন (Anti-Hedging Violation):';
+                ruleTag = challenge.violatedRule || 'রুল #১: >৩ বার হেজিং সীমা অতিক্রম';
+                reasonText = challenge.failReasonText || 'একই সময়ে ৩টির বেশি ট্রেড চলমান রেখে ৩ বারের বেশি হেজিং ধরা পড়ায় চ্যালেঞ্জটি বাতিল ও ডিসকোয়ালিফাই করা হয়েছে।';
             } else if (challenge.failReason === 'RULE_VIOLATION') {
                 reasonTitle = '🚨 ট্রেডিং রুল লঙ্ঘন (Rule Violation):';
                 ruleTag = challenge.violatedRule || 'অফিসিয়াল রুল লঙ্ঘন';
@@ -8528,7 +8532,7 @@
                         </div>
                         <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:10px; font-size:0.84rem; color:var(--text-secondary); line-height:1.45;">
                             <div style="background:rgba(255,255,255,0.02); padding:10px 12px; border-radius:10px; border:1px solid rgba(255,255,255,0.05);">
-                                <strong style="color:var(--yellow);">১. নিজস্ব স্ট্রেটেজি ও ফ্রি স্টেক:</strong> কোনো মানি ম্যানেজমেন্ট শিট লাগবে না। ট্রেডার নিজের রিস্ক ও পছন্দের সাইজ অনুযায়ী ট্রেড নিতে পারবেন।
+                                <strong style="color:var(--yellow);">১. নিজস্ব স্ট্রেটেজি ও হেজিং নীতি:</strong> শিট ছাড়াই নিজের রিস্কে ট্রেড করুন। একসাথে ৩টির বেশি চলমান ট্রেড হেজিং; ৩ বারের বেশি ধরা পড়লে চ্যালেঞ্জ কমপ্লিট হলেও বাতিল হবে।
                             </div>
                             <div style="background:rgba(255,255,255,0.02); padding:10px 12px; border-radius:10px; border:1px solid rgba(255,255,255,0.05);">
                                 <strong style="color:var(--yellow);">২. ড্র-ডাউন ও দৈনিক লস রক্ষা:</strong> দৈনিক লস সীমা (-৩% থেকে -৫%) এবং সর্বোচ্চ অ্যাকাউন্ট ড্র-ডাউন সীমা (-৫% থেকে -১০%) অতিক্রম করা যাবে না।
@@ -8655,7 +8659,7 @@
                         </div>
                         <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:10px; font-size:0.84rem; color:var(--text-secondary); line-height:1.45;">
                             <div style="background:rgba(255,255,255,0.02); padding:10px 12px; border-radius:10px; border:1px solid rgba(255,255,255,0.05);">
-                                <strong style="color:var(--yellow);">১. নিজস্ব স্ট্রেটেজি ও ফ্রি স্টেক:</strong> কোনো মানি ম্যানেজমেন্ট শিট লাগবে না। ট্রেডার নিজের রিস্ক ও পছন্দের সাইজ অনুযায়ী ট্রেড নিতে পারবেন।
+                                <strong style="color:var(--yellow);">১. নিজস্ব স্ট্রেটেজি ও হেজিং নীতি:</strong> শিট ছাড়াই নিজের রিস্কে ট্রেড করুন। একসাথে ৩টির বেশি চলমান ট্রেড হেজিং; ৩ বারের বেশি ধরা পড়লে চ্যালেঞ্জ কমপ্লিট হলেও বাতিল হবে।
                             </div>
                             <div style="background:rgba(255,255,255,0.02); padding:10px 12px; border-radius:10px; border:1px solid rgba(255,255,255,0.05);">
                                 <strong style="color:var(--yellow);">২. ড্র-ডাউন ও দৈনিক লস রক্ষা:</strong> দৈনিক লস সীমা (-৩% থেকে -৫%) এবং সর্বোচ্চ অ্যাকাউন্ট ড্র-ডাউন সীমা (-৫% থেকে -১০%) অতিক্রম করা যাবে না।
@@ -9813,6 +9817,7 @@
                             </div>
                             <div style="display:flex; justify-content:space-between; font-size:0.75rem;">
                                 <span style="color:#00e676; font-weight:700;">উইন: ${totalTrades > 0 ? ((wins / totalTrades) * 100).toFixed(0) : 0}%</span>
+                                ${Number(m.hedgingCount || challenge.hedgingCount || 0) > 0 ? `<span class="notranslate" translate="no" style="color:${Number(m.hedgingCount || challenge.hedgingCount || 0) > 3 ? '#f87171' : '#fbbf24'}; font-weight:800;">Hedging: ${Number(m.hedgingCount || challenge.hedgingCount || 0)}/3</span>` : ''}
                                 <span style="color:#ef4444; font-weight:700;">লস: ${totalTrades > 0 ? ((losses / totalTrades) * 100).toFixed(0) : 0}%</span>
                             </div>
                         </div>
@@ -17625,6 +17630,10 @@
                         <span style="width:6px; height:6px; border-radius:50%; background:#ffb800;"></span> ডেমো ব্যালেন্স (DEMO)
                        </span>`;
 
+                const hedgingBadgeHtml = t.isHedging
+                    ? `<span class="notranslate" translate="no" title="একই সময়ে ৩টির বেশি ট্রেড চলমান ছিল (Hedging)" style="background:rgba(245,158,11,0.18); color:#fbbf24; border:1px solid rgba(245,158,11,0.45); padding:1px 6px; border-radius:4px; font-size:0.68rem; font-weight:800; letter-spacing:0.2px; white-space:nowrap;">Hedging</span>`
+                    : '';
+
                 if (isClassic) {
                     const isDisqualified = Boolean(t.isOverRiskDisqualified || t.isDisqualified || t.isCappedDisqualified);
                     const isCapDisq = Boolean(t.isCappedDisqualified || t.capDisqualifiedReason);
@@ -17650,6 +17659,7 @@
                                     <span style="background:${badgeBg}; color:${badgeColor}; border:1px solid ${badgeBorder}; padding:2px 8px; border-radius:6px; font-weight:800; font-size:0.72rem; display:inline-flex; align-items:center; gap:4px;">
                                         <i class="fas fa-ban"></i> ${isCapDisq ? 'ক্যাপ পূর্ণ (গণ্য হয়নি)' : 'গণ্য হয়নি'}
                                     </span>
+                                    ${hedgingBadgeHtml}
                                 </div>
                                 <div style="font-size:0.72rem; color:${noteTextColor}; background:${noteBg}; border:1px solid ${noteBorder}; border-left:3px solid ${noteBorderLeft}; padding:4px 8px; border-radius:5px; font-weight:700; display:inline-flex; align-items:center; gap:5px; line-height:1.3;">
                                     <i class="fas ${noteIcon}" style="color:${noteIconColor}; flex-shrink:0;"></i>
@@ -17664,16 +17674,20 @@
                                     <span style="font-weight:800; color:#00e676; font-size:0.92rem;">+$${(t.effectiveProfit || 0).toFixed(2)}</span>
                                     <span style="background:rgba(167,139,250,0.18); color:#c4b5fd; border:1px solid rgba(167,139,250,0.4); padding:2px 6px; border-radius:4px; font-size:0.7rem; font-weight:800;">ক্যাপ ট্রিম</span>
                                     ${resultBadge}
+                                    ${hedgingBadgeHtml}
                                 </div>
                                 <div style="font-size:0.7rem; color:#94a3b8;">+$${t.trimmedProfit.toFixed(2)} অতিরিক্ত ট্রিম হয়েছে</div>
                             </div>
                         `;
                     } else {
                         profitColHtml = `
-                            <span style="font-weight:800; color:${profitColor}; font-size:0.92rem;">
-                                ${prof >= 0 && !isRefund ? '+' : ''}$${prof.toFixed(2)}
-                            </span>
-                            ${resultBadge}
+                            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                <span style="font-weight:800; color:${profitColor}; font-size:0.92rem;">
+                                    ${prof >= 0 && !isRefund ? '+' : ''}$${prof.toFixed(2)}
+                                </span>
+                                ${resultBadge}
+                                ${hedgingBadgeHtml}
+                            </div>
                         `;
                     }
 
@@ -17811,10 +17825,13 @@
                             ${arrowIcon} $${(t.amount || 0).toFixed(2)}
                         </td>
                         <td style="padding:12px;">
-                            <span style="font-weight:800; color:${profitColor}; font-size:0.92rem;">
-                                $${(t.profit || 0).toFixed(2)}
-                            </span>
-                            ${resultBadge}
+                            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                <span style="font-weight:800; color:${profitColor}; font-size:0.92rem;">
+                                    $${(t.profit || 0).toFixed(2)}
+                                </span>
+                                ${resultBadge}
+                                ${hedgingBadgeHtml}
+                            </div>
                         </td>
                         <td style="padding:12px;">
                             ${accountBadge}
@@ -17884,6 +17901,10 @@
                             <span style="width:5px; height:5px; border-radius:50%; background:#ffb800;"></span> DEMO
                            </span>`;
 
+                    const mobileHedgingBadgeHtml = t.isHedging
+                        ? `<span class="notranslate" translate="no" style="background:rgba(245,158,11,0.18); color:#fbbf24; border:1px solid rgba(245,158,11,0.45); padding:1px 6px; border-radius:4px; font-size:0.66rem; font-weight:800; white-space:nowrap;">Hedging</span>`
+                        : '';
+
                     if (isClassic) {
                         const isDisqualified = Boolean(t.isOverRiskDisqualified || t.isDisqualified || t.isCappedDisqualified);
                         const isCapDisq = Boolean(t.isCappedDisqualified || t.capDisqualifiedReason);
@@ -17921,7 +17942,8 @@
                                         <span style="font-weight:900; color:var(--yellow); font-size:0.85rem;">#${serialNum}</span>
                                         <span style="font-weight:700; color:#fff; font-size:0.84rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(t.asset || 'Quotex')}</span>
                                     </div>
-                                    <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
+                                    <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end; flex-shrink:0;">
+                                        ${mobileHedgingBadgeHtml}
                                         <span style="background:${mobileBadgeBg}; color:${mobileBadgeColor}; border:1px solid ${mobileBadgeBorder}; padding:2px 8px; border-radius:5px; font-size:0.72rem; font-weight:800;">
                                             ${mobileOutcome}
                                         </span>
@@ -17956,7 +17978,8 @@
                                     <span style="font-weight:900; color:var(--yellow); font-size:0.85rem;">#${stepNum}</span>
                                     <span style="font-weight:700; color:#fff; font-size:0.84rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(t.asset || 'Quotex')}</span>
                                 </div>
-                                <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
+                                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end; flex-shrink:0;">
+                                    ${mobileHedgingBadgeHtml}
                                     <span style="background:${badgeBg}; color:${badgeColor}; border:1px solid ${badgeBorder}; padding:2px 8px; border-radius:5px; font-size:0.72rem; font-weight:800;">
                                         ${outcome}
                                     </span>

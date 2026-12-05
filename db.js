@@ -488,7 +488,9 @@ async function initSchema() {
       "ALTER TABLE partner_promo_requests ADD COLUMN rawRequestData LONGTEXT DEFAULT NULL",
       "ALTER TABLE synced_trades ADD COLUMN challengeId VARCHAR(120) DEFAULT ''",
       "ALTER TABLE synced_trades ADD COLUMN challengePackage VARCHAR(100) DEFAULT ''",
-      "ALTER TABLE synced_trades ADD COLUMN ticketId VARCHAR(100) DEFAULT ''"
+      "ALTER TABLE synced_trades ADD COLUMN ticketId VARCHAR(100) DEFAULT ''",
+      "ALTER TABLE synced_trades ADD COLUMN isHedging TINYINT(1) DEFAULT 0",
+      "ALTER TABLE challenges ADD COLUMN hedgingCount INT DEFAULT 0"
     ];
     for (const ac of alterColumns) {
       try {
@@ -1160,7 +1162,9 @@ function formatChallenge(row) {
     failReason: row.failReason || null,
     violatedRule: row.violatedRule || null,
     failReasonText: row.failReasonText || null,
-    failedAt: row.failedAt ? new Date(row.failedAt).toISOString() : null
+    failedAt: row.failedAt ? new Date(row.failedAt).toISOString() : null,
+    hedgingCount: Number(parsed.hedgingCount ?? row.hedgingCount ?? 0),
+    hedgingTradesCount: Number(parsed.hedgingTradesCount ?? 0)
   };
 }
 
@@ -1605,6 +1609,11 @@ async function saveChallenge(challenge) {
       challenge.id
     ]);
   }
+  if (challenge.hedgingCount !== undefined) {
+    try {
+      await pool.query('UPDATE challenges SET hedgingCount = ? WHERE id = ?', [Number(challenge.hedgingCount) || 0, challenge.id]);
+    } catch (e) {}
+  }
   return true;
 }
 
@@ -1778,6 +1787,7 @@ function formatSyncedTrade(row) {
     ticketId: row.ticketId || parsed.ticketId || '',
     broker: row.broker || parsed.broker || 'quotex',
     brokerAccountId: row.brokerAccountId || parsed.brokerAccountId || '',
+    isHedging: Boolean(parsed.isHedging || row.isHedging),
     syncedAt: row.syncedAt ? new Date(row.syncedAt).toISOString() : (parsed.syncedAt || new Date().toISOString())
   };
 }
@@ -1814,32 +1824,48 @@ async function saveSyncedTrade(t) {
     const tkt = t.ticketId || '';
     const brk = t.source || t.broker || 'quotex';
     const brkAcc = t.brokerAccountId || t.detectedBrokerAccountId || '';
+    const isHdg = t.isHedging ? 1 : 0;
 
     if (existing.length === 0) {
       try {
-        await pool.query(`INSERT INTO synced_trades (id, userId, challengeId, challengePackage, ticketId, broker, brokerAccountId, tradeData, syncedAt)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
-          t.id, t.userId || '', chId, pkg, tkt, brk, brkAcc, tradeJson, now
+        await pool.query(`INSERT INTO synced_trades (id, userId, challengeId, challengePackage, ticketId, broker, brokerAccountId, isHedging, tradeData, syncedAt)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
+          t.id, t.userId || '', chId, pkg, tkt, brk, brkAcc, isHdg, tradeJson, now
         ]);
       } catch (colErr) {
-        await pool.query(`INSERT INTO synced_trades (id, userId, broker, brokerAccountId, tradeData, syncedAt)
-          VALUES (?, ?, ?, ?, ?, ?)`, [
-          t.id, t.userId || '', brk, brkAcc, tradeJson, now
-        ]);
+        try {
+          await pool.query(`INSERT INTO synced_trades (id, userId, challengeId, challengePackage, ticketId, broker, brokerAccountId, tradeData, syncedAt)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
+            t.id, t.userId || '', chId, pkg, tkt, brk, brkAcc, tradeJson, now
+          ]);
+        } catch (legacyErr) {
+          await pool.query(`INSERT INTO synced_trades (id, userId, broker, brokerAccountId, tradeData, syncedAt)
+            VALUES (?, ?, ?, ?, ?, ?)`, [
+            t.id, t.userId || '', brk, brkAcc, tradeJson, now
+          ]);
+        }
       }
     } else {
       try {
         await pool.query(`UPDATE synced_trades SET
-          userId = ?, challengeId = ?, challengePackage = ?, ticketId = ?, broker = ?, brokerAccountId = ?, tradeData = ?, syncedAt = ?
+          userId = ?, challengeId = ?, challengePackage = ?, ticketId = ?, broker = ?, brokerAccountId = ?, isHedging = ?, tradeData = ?, syncedAt = ?
           WHERE id = ?`, [
-          t.userId || '', chId, pkg, tkt, brk, brkAcc, tradeJson, now, t.id
+          t.userId || '', chId, pkg, tkt, brk, brkAcc, isHdg, tradeJson, now, t.id
         ]);
       } catch (colErr) {
-        await pool.query(`UPDATE synced_trades SET
-          userId = ?, broker = ?, brokerAccountId = ?, tradeData = ?, syncedAt = ?
-          WHERE id = ?`, [
-          t.userId || '', brk, brkAcc, tradeJson, now, t.id
-        ]);
+        try {
+          await pool.query(`UPDATE synced_trades SET
+            userId = ?, challengeId = ?, challengePackage = ?, ticketId = ?, broker = ?, brokerAccountId = ?, tradeData = ?, syncedAt = ?
+            WHERE id = ?`, [
+            t.userId || '', chId, pkg, tkt, brk, brkAcc, tradeJson, now, t.id
+          ]);
+        } catch (legacyErr) {
+          await pool.query(`UPDATE synced_trades SET
+            userId = ?, broker = ?, brokerAccountId = ?, tradeData = ?, syncedAt = ?
+            WHERE id = ?`, [
+            t.userId || '', brk, brkAcc, tradeJson, now, t.id
+          ]);
+        }
       }
     }
     return true;
